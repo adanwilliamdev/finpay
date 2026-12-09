@@ -1,65 +1,88 @@
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { authService } from '../services/auth';
+import { decodeJwtPayload, isTokenExpired, msUntilExpiry } from '../utils/jwt';
 
 export const AuthContext = createContext();
 
+// setTimeout stores its delay in a 32-bit integer: larger values fire immediately.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+const userFromResponse = (response) => ({
+  userId: response.userId,
+  email: response.email,
+  fullName: response.fullName,
+  role: response.role,
+});
+
 export const AuthProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const expiryTimer = useRef(null);
+
+  const clearSession = useCallback(() => {
+    clearTimeout(expiryTimer.current);
+    authService.setAuthToken(null);
+    queryClient.clear();
+    setUser(null);
+  }, [queryClient]);
+
+  // Drops the session as soon as the token expires, instead of waiting for a request to fail with 401.
+  const scheduleExpiry = useCallback(
+    (payload) => {
+      clearTimeout(expiryTimer.current);
+      expiryTimer.current = setTimeout(clearSession, Math.min(msUntilExpiry(payload), MAX_TIMEOUT_MS));
+    },
+    [clearSession]
+  );
 
   useEffect(() => {
-    const loadUser = async () => {
-      const token = authService.getAuthToken();
-      if (token) {
-        try {
-          // Decode token or fetch user info
-          const userData = JSON.parse(atob(token.split('.')[1]));
+    const token = authService.getAuthToken();
+    if (token) {
+      try {
+        const payload = decodeJwtPayload(token);
+        if (isTokenExpired(payload)) {
+          // Nothing to revoke on the server: the token is already dead.
+          authService.setAuthToken(null);
+        } else {
           setUser({
-            userId: userData.sub,
-            email: userData.email,
-            fullName: userData.fullName,
-            role: userData.role
+            userId: payload.sub,
+            email: payload.email,
+            fullName: payload.fullName,
+            role: payload.role,
           });
-        } catch (error) {
-          console.error('Error loading user:', error);
-          authService.logout();
+          scheduleExpiry(payload);
         }
+      } catch (error) {
+        console.error('Error loading user:', error);
+        authService.setAuthToken(null);
       }
-      setLoading(false);
-    };
+    }
+    setLoading(false);
+    return () => clearTimeout(expiryTimer.current);
+  }, [scheduleExpiry]);
 
-    loadUser();
-  }, []);
-
-  const login = async (email, password) => {
-    const response = await authService.login(email, password);
+  const startSession = (response) => {
     authService.setAuthToken(response.token);
-    setUser({
-      userId: response.userId,
-      email: response.email,
-      fullName: response.fullName,
-      role: response.role
-    });
+    setUser(userFromResponse(response));
+    try {
+      scheduleExpiry(decodeJwtPayload(response.token));
+    } catch (error) {
+      console.warn('Could not read the token expiry:', error.message);
+    }
     return response;
   };
 
-  const register = async (userData) => {
-    const response = await authService.register(userData);
-    authService.setAuthToken(response.token);
-    setUser({
-      userId: response.userId,
-      email: response.email,
-      fullName: response.fullName,
-      role: response.role
-    });
-    return response;
-  };
+  const login = async (email, password) => startSession(await authService.login(email, password));
+
+  const register = async (userData) => startSession(await authService.register(userData));
 
   const logout = async () => {
     try {
       await authService.logout();
     } finally {
-      setUser(null);
+      clearSession();
     }
   };
 
@@ -69,12 +92,8 @@ export const AuthProvider = ({ children }) => {
     register,
     logout,
     isAuthenticated: !!user,
-    loading
+    loading,
   };
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
