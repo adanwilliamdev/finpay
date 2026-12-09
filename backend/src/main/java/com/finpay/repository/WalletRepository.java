@@ -17,6 +17,16 @@ public interface WalletRepository extends JpaRepository<Wallet, String> {
 
     Optional<Wallet> findByUserId(String userId);
 
+    /**
+     * Resolves a wallet number to its ID WITHOUT loading the entity. Loading it before the row is
+     * locked would leave a managed instance with a stale {@code version} in the persistence
+     * context: the later {@link #findByIdWithLock} returns that same instance (Hibernate never
+     * overwrites a managed entity's state with a re-read row), so the UPDATE would fail with an
+     * optimistic-locking error under concurrency.
+     */
+    @Query("SELECT w.id FROM Wallet w WHERE w.walletNumber = :walletNumber")
+    Optional<String> findIdByWalletNumber(@Param("walletNumber") String walletNumber);
+
     boolean existsByWalletNumber(String walletNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
