@@ -1,49 +1,51 @@
-import { useState, useEffect } from 'react';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { walletService, transactionService } from '../services/auth';
 import { useAuth } from './useAuth';
 
+export const walletKeys = {
+  wallet: (userId) => ['wallet', userId],
+  balance: (walletId) => ['balance', walletId],
+};
+
+const errorMessage = (error) => error?.response?.data?.message || error?.message || null;
+
+// Wallet and balance are cached by React Query: every component calling useWallet() shares
+// one request instead of each firing its own, and failed loads expose a retryable error.
 export const useWallet = () => {
   const { user } = useAuth();
-  const [wallet, setWallet] = useState(null);
-  const [balance, setBalance] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const queryClient = useQueryClient();
+  const userId = user?.userId;
 
-  useEffect(() => {
-    if (user?.userId) {
-      loadWallet();
-    }
-  }, [user]);
+  const walletQuery = useQuery({
+    queryKey: walletKeys.wallet(userId),
+    queryFn: () => walletService.getWalletByUserId(userId),
+    enabled: !!userId,
+  });
+  const walletId = walletQuery.data?.id;
 
-  const loadWallet = async () => {
-    try {
-      setLoading(true);
-      const walletData = await walletService.getWalletByUserId(user.userId);
-      setWallet(walletData);
+  const balanceQuery = useQuery({
+    queryKey: walletKeys.balance(walletId),
+    queryFn: () => transactionService.getBalanceSummary(walletId),
+    enabled: !!walletId,
+  });
 
-      const balanceData = await transactionService.getBalanceSummary(walletData.id);
-      setBalance(balanceData);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const refreshBalance = async () => {
-    if (wallet?.id) {
-      const balanceData = await transactionService.getBalanceSummary(wallet.id);
-      setBalance(balanceData);
-      return balanceData;
-    }
-  };
+  // Refetches wallet + balance and resolves with the fresh balance summary.
+  const refreshBalance = useCallback(async () => {
+    if (!walletId) return undefined;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: walletKeys.wallet(userId) }),
+      queryClient.invalidateQueries({ queryKey: walletKeys.balance(walletId) }),
+    ]);
+    return queryClient.getQueryData(walletKeys.balance(walletId));
+  }, [queryClient, userId, walletId]);
 
   return {
-    wallet,
-    balance,
-    loading,
-    error,
+    wallet: walletQuery.data ?? null,
+    balance: balanceQuery.data ?? null,
+    loading: walletQuery.isPending || (walletQuery.isSuccess && balanceQuery.isPending),
+    error: errorMessage(walletQuery.error) || errorMessage(balanceQuery.error),
     refreshBalance,
-    loadWallet
+    loadWallet: refreshBalance,
   };
 };
