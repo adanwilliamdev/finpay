@@ -25,6 +25,16 @@ jobs:
           java-version: '21'
           cache: maven
 
+      # Maven Central occasionally answers 429 to shared runner IPs, especially on a cold cache
+      # (the cache key is the pom.xml hash). Retry the dependency download with a growing pause.
+      - name: Resolve dependencies (with retry)
+        run: |
+          for attempt in 1 2 3 4; do
+            mvn -B -q dependency:go-offline && break
+            echo "Dependency download failed (attempt $attempt), retrying..."
+            sleep $((attempt * 30))
+          done
+
       # The integration tests start a real PostgreSQL through Testcontainers, which uses the
       # Docker daemon that GitHub-hosted Ubuntu runners already provide.
       - name: Build and test
