@@ -32,7 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +56,7 @@ public class TransactionService {
     private final AuditService auditService;
     private final IdempotencyService idempotencyService;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     /** How long after a transfer/withdrawal its sender may still reverse it without an admin. */
     @Value("${finpay.reversal.user-window-minutes:30}")
@@ -515,12 +518,16 @@ public class TransactionService {
             throw new AccessDeniedException("You don't have permission to reverse this transaction");
         }
 
-        LocalDateTime deadline = original.getCreatedAt().plusMinutes(reversalUserWindowMinutes);
-        if (LocalDateTime.now().isAfter(deadline)) {
+        if (!isWithinReversalWindow(original.getCreatedAt(), Instant.now(clock), reversalUserWindowMinutes)) {
             throw new ReversalNotAllowedException(String.format(
                     "The %d-minute window to reverse this transaction has expired. Please contact an administrator.",
                     reversalUserWindowMinutes));
         }
+    }
+
+    /** The deadline itself is still inside the window; one instant later is not. */
+    static boolean isWithinReversalWindow(Instant createdAt, Instant now, long windowMinutes) {
+        return !now.isAfter(createdAt.plus(Duration.ofMinutes(windowMinutes)));
     }
 
     private Transaction reverseDeposit(Transaction original, Wallet wallet, HttpServletRequest httpRequest) {
@@ -633,7 +640,10 @@ public class TransactionService {
     }
 
     private String generateTransactionId() {
-        return "TXN" + System.currentTimeMillis() + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        // 16 hex chars (64 bits) after the timestamp: a same-millisecond collision is negligible,
+        // and the column is VARCHAR(50) (3 + 13 + 16 = 32 chars).
+        return "TXN" + System.currentTimeMillis()
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
     }
 
     private TransactionResponse convertToResponse(Transaction transaction) {
