@@ -25,7 +25,7 @@ import { formatCurrency } from '../../utils/currencyFormatter';
 import { createIdempotencyKeyTracker } from '../../utils/idempotency';
 
 const schema = yup.object({
-  destinationWalletId: yup.string().required('Destination wallet ID is required'),
+  destinationWalletId: yup.string().required('Destination wallet number is required'),
   amount: yup.number()
     .required('Amount is required')
     .positive('Amount must be positive')
@@ -143,12 +143,12 @@ const TransferForm = () => {
 
             <TextField
               fullWidth
-              label="Destination Wallet ID"
+              label="Destination Wallet Number"
               margin="normal"
               {...register('destinationWalletId')}
               error={!!errors.destinationWalletId}
               helperText={errors.destinationWalletId?.message}
-              placeholder="Enter the destination wallet ID"
+              placeholder="Enter the destination wallet number"
             />
 
             <Box sx={{ mt: 2 }}>

@@ -16,10 +16,18 @@ describe('validators', () => {
     expect(isValidPassword('Sh0r@')).toBe(false);
   });
 
-  it('accepts CPF (11) or CNPJ (14) digits, and an empty document', () => {
+  it('accepts a CPF or CNPJ with valid check digits, and an empty document', () => {
     expect(isValidDocument('')).toBe(true);
     expect(isValidDocument('52998224725')).toBe(true);
-    expect(isValidDocument('12345678000199')).toBe(true);
+    expect(isValidDocument('11222333000181')).toBe(true);
+    expect(isValidDocument('12345678000195')).toBe(true);
+  });
+
+  it('rejects documents with wrong check digits, repeated digits or bad format', () => {
+    expect(isValidDocument('52998224726')).toBe(false);
+    expect(isValidDocument('12345678000199')).toBe(false);
+    expect(isValidDocument('11111111111')).toBe(false);
+    expect(isValidDocument('00000000000000')).toBe(false);
     expect(isValidDocument('1234567')).toBe(false);
     expect(isValidDocument('abcdefghijk')).toBe(false);
   });

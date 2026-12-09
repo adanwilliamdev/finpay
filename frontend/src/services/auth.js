@@ -13,12 +13,17 @@ export const authService = {
 
   logout: async () => {
     const token = localStorage.getItem(process.env.REACT_APP_TOKEN_KEY);
-    if (token) {
-      await api.post('/auth/logout', {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+    try {
+      if (token) {
+        // The request interceptor attaches the Authorization header.
+        await api.post('/auth/logout');
+      }
+    } catch (error) {
+      // API down or token already expired: still log out locally.
+      console.warn('Could not revoke the token on the server:', error.message);
+    } finally {
+      localStorage.removeItem(process.env.REACT_APP_TOKEN_KEY);
     }
-    localStorage.removeItem(process.env.REACT_APP_TOKEN_KEY);
   },
 
   setAuthToken: (token) => {

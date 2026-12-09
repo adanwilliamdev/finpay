@@ -42,12 +42,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     String username = claims.getSubject();
 
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
-                    log.debug("Set authentication for user: {}", username);
+                    // Login already checks these flags, but a token issued before the account was
+                    // disabled/locked would otherwise keep working until it expires.
+                    if (!userDetails.isEnabled() || !userDetails.isAccountNonLocked()
+                            || !userDetails.isAccountNonExpired() || !userDetails.isCredentialsNonExpired()) {
+                        log.debug("Rejected token of unusable account {}", username);
+                    } else {
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+                        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                        log.debug("Set authentication for user: {}", username);
+                    }
                 }
             }
         } catch (Exception ex) {

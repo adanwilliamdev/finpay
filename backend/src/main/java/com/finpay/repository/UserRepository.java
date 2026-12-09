@@ -11,12 +11,16 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, String> {
 
-    Optional<User> findByEmail(String email);
+    // E-mails are case-insensitive: "A@x.com" and "a@x.com" are the same account. Matches the
+    // unique index on lower(email) created in V10.
+    @Query("SELECT u FROM User u WHERE lower(u.email) = lower(:email)")
+    Optional<User> findByEmail(@Param("email") String email);
 
-    boolean existsByEmail(String email);
+    @Query("SELECT COUNT(u) > 0 FROM User u WHERE lower(u.email) = lower(:email)")
+    boolean existsByEmail(@Param("email") String email);
 
     boolean existsByDocumentNumber(String documentNumber);
 
-    @Query("SELECT u FROM User u JOIN FETCH u.wallet WHERE u.email = :email")
+    @Query("SELECT u FROM User u JOIN FETCH u.wallet WHERE lower(u.email) = lower(:email)")
     Optional<User> findByEmailWithWallet(@Param("email") String email);
 }

@@ -1,7 +1,9 @@
-FROM node:26-alpine AS build
+# Same Node version the CI tests with.
+FROM node:20-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+# Reproducible install when a lockfile is committed (run `npm install` once locally to create it).
+RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY . .
 RUN npm run build
 

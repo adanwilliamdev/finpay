@@ -15,25 +15,44 @@ public final class RequestUtil {
     private static final int MAX_IP_LENGTH = 45;
     private static final String UNKNOWN = "unknown";
 
+    /**
+     * Mirrors {@code finpay.rate-limit.trust-forwarded-for} (set at startup by ClientIpConfig).
+     * X-Forwarded-For is client-controlled, so by default it is ignored; otherwise anyone could
+     * write an arbitrary IP into the transaction and audit trail.
+     */
+    private static volatile boolean trustForwardedFor = false;
+
     private RequestUtil() {
+    }
+
+    public static void setTrustForwardedFor(boolean trust) {
+        trustForwardedFor = trust;
     }
 
     public static String getClientIp(HttpServletRequest request) {
         if (request == null) {
             return UNKNOWN;
         }
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip != null && !ip.isBlank()) {
-            // X-Forwarded-For may be a comma separated chain "client, proxy1, proxy2";
-            // the whole chain does not fit in the column, keep the first hop.
-            ip = ip.split(",")[0].trim();
-        } else {
-            ip = request.getRemoteAddr();
-        }
+        String ip = resolveIp(request.getHeader("X-Forwarded-For"), request.getRemoteAddr(), trustForwardedFor);
         if (ip == null || ip.isBlank()) {
             return UNKNOWN;
         }
         return ip.length() > MAX_IP_LENGTH ? ip.substring(0, MAX_IP_LENGTH) : ip;
+    }
+
+    /**
+     * Pure rule, kept separate for testing. Behind a trusted proxy the LAST hop is the one that
+     * proxy appended; earlier hops may have been forged by the caller.
+     */
+    static String resolveIp(String forwardedFor, String remoteAddr, boolean trustForwarded) {
+        if (trustForwarded && forwardedFor != null && !forwardedFor.isBlank()) {
+            String[] hops = forwardedFor.split(",");
+            String last = hops[hops.length - 1].trim();
+            if (!last.isEmpty()) {
+                return last;
+            }
+        }
+        return remoteAddr;
     }
 
     public static String getUserAgent(HttpServletRequest request) {

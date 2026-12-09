@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import com.finpay.validation.CpfCnpj;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -32,5 +33,6 @@ public class RegisterRequest {
     private String password;
 
     @Pattern(regexp = "^\\d{11}$|^\\d{14}$", message = "Document number must be 11 or 14 digits")
+    @CpfCnpj
     private String documentNumber;
 }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { isValidDocument } from '../../utils/validators';
 import {
   Container,
   Paper,
@@ -32,7 +33,7 @@ const schema = yup.object({
   confirmPassword: yup.string()
     .oneOf([yup.ref('password'), null], 'Passwords must match'),
   documentNumber: yup.string()
-    .matches(/^\d{11}$|^\d{14}$/, 'Document number must be 11 or 14 digits')
+    .test('valid-document', 'Enter a valid CPF (11 digits) or CNPJ (14 digits)', isValidDocument)
     .nullable(),
 }).required();
 
@@ -52,7 +53,8 @@ const Register = () => {
     try {
       setError('');
       const { confirmPassword, ...userData } = data;
-      await registerUser(userData);
+      // The document is optional: omit it instead of sending an empty string (the API validates the format).
+      await registerUser({ ...userData, documentNumber: userData.documentNumber || undefined });
       toast.success('Registration successful!');
       navigate('/');
     } catch (err) {

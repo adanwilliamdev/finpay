@@ -74,6 +74,53 @@ class TransactionApiTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void emailIsCaseInsensitiveForRegistrationAndLogin() throws Exception {
+        String local = "case-" + UUID.randomUUID();
+        String mixedCase = local + "@Example.COM";
+        String lowerCase = (local + "@example.com");
+        String password = "Str0ng@Pass";
+
+        mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Case Tester", "email", mixedCase, "password", password))))
+                .andExpect(status().isOk());
+
+        // Same address with different casing is the same account: registration is refused...
+        mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Case Tester", "email", lowerCase, "password", password))))
+                .andExpect(status().isBadRequest());
+
+        // ...and login works whichever way the user types it.
+        for (String email : new String[]{mixedCase, lowerCase}) {
+            mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("email", email, "password", password))))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void registrationWithInvalidCpfIsRejected() throws Exception {
+        mockMvc.perform(post("/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fullName", "Doc Tester",
+                                "email", "doc-" + UUID.randomUUID() + "@example.com",
+                                "password", "Str0ng@Pass",
+                                "documentNumber", "52998224726"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void amountWithMoreThanTwoDecimalsIsRejectedAndBalanceStaysUntouched() throws Exception {
+        Session session = register();
+
+        postJson(session, "/transactions/deposit",
+                Map.of("walletId", session.walletId(), "amount", new BigDecimal("10.999")), null, 400);
+
+        assertThat(balance(session)).isEqualByComparingTo("0.00");
+    }
+
+    @Test
     void requestWithoutTokenIsUnauthorized() throws Exception {
         mockMvc.perform(get("/wallets/user/anything")).andExpect(status().isUnauthorized());
     }

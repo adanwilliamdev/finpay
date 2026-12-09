@@ -5,7 +5,8 @@ RUN mvn dependency:go-offline -B
 COPY src ./src
 RUN mvn clean package -DskipTests -B
 
-FROM eclipse-temurin:24-jre-alpine
+# Same Java version the project is built and tested with (pom + CI): 21 LTS.
+FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 # Run as an unprivileged user.

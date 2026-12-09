@@ -111,7 +111,9 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 - Criptografia de senhas com BCrypt.
 - Controle de acesso por perfil (ADMIN e USER).
 - Configuração de CORS.
-- Validação de dados com Jakarta Validation.
+- Validação de dados com Jakarta Validation (valores monetários com no máximo 2 casas decimais; CPF/CNPJ com dígitos verificadores).
+- E-mail case-insensitive (`A@x.com` e `a@x.com` são a mesma conta; índice único em `lower(email)`).
+- Token de usuário desativado/bloqueado deixa de funcionar imediatamente, mesmo antes de expirar.
 - Tratamento global de exceções.
 - Proteção de operações financeiras concorrentes.
 
@@ -161,7 +163,7 @@ Rejeições por regras de negócio retornam `409 Conflict`, enquanto operações
 
 ### 3.1 Rate limiting
 
-`POST /auth/login` (10/min por IP) e `POST /auth/register` (5/h por IP) são limitados por uma janela fixa em memória. Acima do limite a requisição nem chega ao controller: `429 Too Many Requests` com o header `Retry-After`. O IP vem de `getRemoteAddr()`; `X-Forwarded-For` só é considerado com `RATE_LIMIT_TRUST_FORWARDED_FOR=true` e, nesse caso, usa-se o **último** salto (o acrescentado pelo seu proxy), porque os anteriores podem ser forjados pelo cliente. Limitação: o estado é por instância e zera ao reiniciar; com várias réplicas, mover para Redis.
+`POST /auth/login` (10/min por IP) e `POST /auth/register` (5/h por IP) são limitados por uma janela fixa em memória. Acima do limite a requisição nem chega ao controller: `429 Too Many Requests` com o header `Retry-After`. O IP vem de `getRemoteAddr()`; `X-Forwarded-For` só é considerado com `RATE_LIMIT_TRUST_FORWARDED_FOR=true` e, nesse caso, usa-se o **último** salto (o acrescentado pelo seu proxy), porque os anteriores podem ser forjados pelo cliente. A mesma regra vale para o IP gravado nas transações e na auditoria. Limitação: o estado é por instância e zera ao reiniciar; com várias réplicas, mover para Redis.
 
 ### 4. Auditoria e integridade
 
@@ -350,7 +352,7 @@ npm start
 | `RATE_LIMIT_ENABLED` | Não | `true` | Liga/desliga o rate limiting de login e registro |
 | `RATE_LIMIT_LOGIN_MAX` / `RATE_LIMIT_LOGIN_WINDOW_SECONDS` | Não | `10` / `60` | Tentativas de login por IP na janela |
 | `RATE_LIMIT_REGISTER_MAX` / `RATE_LIMIT_REGISTER_WINDOW_SECONDS` | Não | `5` / `3600` | Cadastros por IP na janela |
-| `RATE_LIMIT_TRUST_FORWARDED_FOR` | Não | `false` | Usa o último salto de `X-Forwarded-For` como IP do cliente (só atrás de proxy confiável; o Compose já ativa) |
+| `RATE_LIMIT_TRUST_FORWARDED_FOR` | Não | `false` | Usa o último salto de `X-Forwarded-For` como IP do cliente, no rate limit e na auditoria (só atrás de proxy confiável; o Compose já ativa) |
 
 ---
 
@@ -459,6 +461,7 @@ O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Test
 - [x] Testes de concorrência.
 - [x] Pipeline de CI (GitHub Actions).
 - [x] Rate limiting em `/auth/login` e `/auth/register` (em memória, por instância).
+- [ ] Versionar o `package-lock.json` do frontend (rode `npm install` uma vez; Dockerfile e CI já usam `npm ci` quando ele existe).
 - [ ] Refresh token (hoje o token dura 2h e é revogado apenas no logout).
 - [ ] Lista de tokens revogados em Redis (hoje é em memória: vale por instância e se perde ao reiniciar).
 - [ ] Deploy automatizado (CD).
@@ -518,5 +521,10 @@ Este projeto está licenciado sob a **MIT License**.
 - **Health check:** `GET /api/actuator/health` (somente `health` exposto); usado pelos healthchecks do Docker e pelo `depends_on` do Compose.
 - **Contêineres:** backend roda como usuário não-root, heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`).
 - **Swagger:** defina `SWAGGER_ENABLED=false` para ocultar a documentação em produção.
-- **Frontend:** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
+- **Valores monetários:** `@Digits(integer = 17, fraction = 2)` nos DTOs de depósito, saque e transferência; antes, `10.999` era aceito e o banco arredondava, divergindo do saldo em memória.
+- **E-mail e documento:** cadastro normaliza o e-mail para minúsculas e a migration `V10` cria índice único em `lower(email)` (falha se já existirem contas que diferem só pela caixa: unifique-as antes). `documentNumber` passa por validação real de CPF/CNPJ (`ValidationUtil`), também no frontend.
+- **Sessão x conta desativada:** o filtro JWT recusa tokens de contas desativadas, bloqueadas ou expiradas.
+- **Versões alinhadas:** imagens Docker usam Java 21 e Node 20, as mesmas versões do CI.
+- **Frontend:** cliente HTTP único (`services/api.js`); logout limpa o token local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
+- **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
 - **Dependabot** semanal (Maven/npm) e job de build das imagens Docker no CI.
