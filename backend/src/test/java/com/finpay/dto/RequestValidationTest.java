@@ -30,6 +30,11 @@ class RequestValidationTest {
     }
 
     @Test
+    void halfCentAmountIsRejectedNotRounded() {
+        assertThat(validator.validate(deposit("10.005"))).hasSize(1);
+    }
+
+    @Test
     void amountBeyondTheColumnPrecisionIsRejected() {
         assertThat(validator.validate(deposit("123456789012345678.00"))).hasSize(1);
     }
