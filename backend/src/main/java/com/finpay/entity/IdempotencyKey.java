@@ -9,7 +9,7 @@ import lombok.Setter;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Remembers the outcome of a request sent with an {@code Idempotency-Key} header, so a retry
@@ -46,5 +46,5 @@ public class IdempotencyKey {
 
     @CreatedDate
     @Column(updatable = false)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }
