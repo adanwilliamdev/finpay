@@ -228,8 +228,8 @@ public class TransactionService {
         // of knowing the recipient's internal ID. Resolve it to the real wallet ID
         // up front so the locking logic below (which operates on IDs) works correctly.
         String sourceId = request.getSourceWalletId();
-        String destinationId = walletRepository.findByWalletNumber(request.getDestinationWalletId())
-                .map(Wallet::getId)
+        // IDs only: the wallet entities must first be loaded by lockWallets(), under the row lock.
+        String destinationId = walletRepository.findIdByWalletNumber(request.getDestinationWalletId())
                 .orElseThrow(() -> new WalletNotFoundException(
                         "Destination wallet not found: " + request.getDestinationWalletId()));
 
