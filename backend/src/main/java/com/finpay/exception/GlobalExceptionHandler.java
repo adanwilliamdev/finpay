@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.WebRequest;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -31,7 +31,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleUserNotFoundException(UserNotFoundException ex, WebRequest request) {
         log.error("User not found: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.NOT_FOUND.value(),
                 "User Not Found",
                 ex.getMessage(),
@@ -44,7 +44,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleWalletNotFoundException(WalletNotFoundException ex, WebRequest request) {
         log.error("Wallet not found: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.NOT_FOUND.value(),
                 "Wallet Not Found",
                 ex.getMessage(),
@@ -57,7 +57,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleCurrencyMismatchException(CurrencyMismatchException ex, WebRequest request) {
         log.error("Currency mismatch: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.BAD_REQUEST.value(),
                 "Currency Mismatch",
                 ex.getMessage(),
@@ -70,7 +70,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleInsufficientBalanceException(InsufficientBalanceException ex, WebRequest request) {
         log.error("Insufficient balance: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.BAD_REQUEST.value(),
                 "Insufficient Balance",
                 ex.getMessage(),
@@ -83,7 +83,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleTransactionNotFoundException(TransactionNotFoundException ex, WebRequest request) {
         log.error("Transaction not found: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.NOT_FOUND.value(),
                 "Transaction Not Found",
                 ex.getMessage(),
@@ -96,7 +96,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleReversalNotAllowedException(ReversalNotAllowedException ex, WebRequest request) {
         log.warn("Reversal not allowed: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.CONFLICT.value(),
                 "Reversal Not Allowed",
                 ex.getMessage(),
@@ -111,7 +111,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleIdempotencyConflictException(IdempotencyConflictException ex, WebRequest request) {
         log.warn("Idempotency conflict: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.UNPROCESSABLE_ENTITY.value(),
                 "Idempotency Key Conflict",
                 ex.getMessage(),
@@ -124,7 +124,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleIllegalStateException(IllegalStateException ex, WebRequest request) {
         log.warn("Illegal state: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.CONFLICT.value(),
                 "Conflict",
                 ex.getMessage(),
@@ -137,7 +137,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleBadCredentialsException(BadCredentialsException ex, WebRequest request) {
         log.error("Bad credentials: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.UNAUTHORIZED.value(),
                 "Authentication Failed",
                 "Invalid email or password",
@@ -150,7 +150,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleAccessDeniedException(AccessDeniedException ex, WebRequest request) {
         log.error("Access denied: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.FORBIDDEN.value(),
                 "Access Denied",
                 "You don't have permission to access this resource",
@@ -178,7 +178,7 @@ public class GlobalExceptionHandler {
                 .collect(java.util.stream.Collectors.joining("; "));
 
         ValidationErrorResponse error = new ValidationErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.BAD_REQUEST.value(),
                 "Validation Error",
                 message,
@@ -192,7 +192,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleIllegalArgumentException(IllegalArgumentException ex, WebRequest request) {
         log.error("Illegal argument: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.BAD_REQUEST.value(),
                 "Bad Request",
                 ex.getMessage(),
@@ -234,7 +234,7 @@ public class GlobalExceptionHandler {
     }
 
     private static ResponseEntity<ErrorResponse> build(HttpStatus status, String error, String message, WebRequest request) {
-        return new ResponseEntity<>(new ErrorResponse(LocalDateTime.now(), status.value(), error, message,
+        return new ResponseEntity<>(new ErrorResponse(Instant.now(), status.value(), error, message,
                 request.getDescription(false)), status);
     }
 
@@ -242,7 +242,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
         log.error("Unexpected error occurred", ex);
         ErrorResponse error = new ErrorResponse(
-                LocalDateTime.now(),
+                Instant.now(),
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 "Internal Server Error",
                 "An unexpected error occurred. Please try again later.",
@@ -251,8 +251,8 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    record ErrorResponse(LocalDateTime timestamp, int status, String error, String message, String path) {}
+    record ErrorResponse(Instant timestamp, int status, String error, String message, String path) {}
 
-    record ValidationErrorResponse(LocalDateTime timestamp, int status, String error, String message,
+    record ValidationErrorResponse(Instant timestamp, int status, String error, String message,
                                     String path, Map<String, String> fieldErrors) {}
 }
