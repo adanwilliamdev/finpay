@@ -16,7 +16,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Throttles the unauthenticated entry points (login and registration) per client IP.
@@ -82,7 +82,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         response.getWriter().write(String.format(
                 "{\"timestamp\":\"%s\",\"status\":429,\"error\":\"Too Many Requests\","
                         + "\"message\":\"Too many attempts. Try again in %d seconds.\",\"path\":\"%s\"}",
-                LocalDateTime.now(), decision.retryAfterSeconds(), request.getServletPath()));
+                Instant.now(), decision.retryAfterSeconds(), request.getServletPath()));
     }
 
     String resolveClientIp(HttpServletRequest request) {
