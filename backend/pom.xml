@@ -21,6 +21,8 @@
     <properties>
         <java.version>21</java.version>
         <jjwt.version>0.13.0</jjwt.version>
+        <!-- CVE-2026-54291 (SCRAM-SHA-256-PLUS downgrade); Boot 3.5.16 still manages 42.7.11. Drop this override once the BOM has caught up. -->
+        <postgresql.version>42.7.12</postgresql.version>
     </properties>
 
     <dependencies>
