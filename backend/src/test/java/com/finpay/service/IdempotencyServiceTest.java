@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class IdempotencyServiceTest {
 
-    private final IdempotencyService service = new IdempotencyService(null);
+    private final IdempotencyService service = new IdempotencyService(null, java.time.Clock.systemUTC());
 
     @Test
     void blankKeyMeansNoIdempotency() {
