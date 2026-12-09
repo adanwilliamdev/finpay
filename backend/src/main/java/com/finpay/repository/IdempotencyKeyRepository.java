@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Optional;
 
 @Repository
@@ -17,5 +17,5 @@ public interface IdempotencyKeyRepository extends JpaRepository<IdempotencyKey, 
 
     @Modifying
     @Query("DELETE FROM IdempotencyKey k WHERE k.createdAt < :cutoff")
-    int deleteOlderThan(@Param("cutoff") LocalDateTime cutoff);
+    int deleteOlderThan(@Param("cutoff") Instant cutoff);
 }
