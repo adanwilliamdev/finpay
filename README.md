@@ -8,7 +8,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21">
-  <img src="https://img.shields.io/badge/Spring_Boot-3.2.3-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot">
+  <img src="https://img.shields.io/badge/Spring_Boot-3.5.16-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot">
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18">
   <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL">
   <img src="https://img.shields.io/badge/Docker-Containerized-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
@@ -47,7 +47,7 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 | Tecnologia | Utilização |
 |---|---|
 | Java 21 | Linguagem principal |
-| Spring Boot 3.2.3 | Framework backend |
+| Spring Boot 3.5.16 | Framework backend |
 | Spring Security | Segurança e autenticação |
 | Spring Data JPA | Persistência de dados |
 | PostgreSQL | Banco de dados relacional |
