@@ -82,7 +82,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         if (initialBalance.signum() > 0) {
             // Keep the ledger consistent with the wallet: the opening balance is a real deposit.
             transactionRepository.save(Transaction.builder()
-                    .transactionId("TXN-SEED-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                    .transactionId("TXN-SEED-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase())
                     .amount(initialBalance)
                     .type(Transaction.TransactionType.DEPOSIT)
                     .status(Transaction.TransactionStatus.COMPLETED)
