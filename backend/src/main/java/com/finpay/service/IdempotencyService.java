@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDateTime;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.Optional;
 
@@ -35,6 +37,7 @@ public class IdempotencyService {
     static final int MAX_KEY_LENGTH = 100;
 
     private final IdempotencyKeyRepository repository;
+    private final Clock clock;
 
     @Value("${finpay.idempotency.retention-hours:24}")
     private long retentionHours;
@@ -96,7 +99,7 @@ public class IdempotencyService {
     @Scheduled(cron = "0 0 * * * *")
     @Transactional
     public void purgeExpired() {
-        int removed = repository.deleteOlderThan(LocalDateTime.now().minusHours(retentionHours));
+        int removed = repository.deleteOlderThan(Instant.now(clock).minus(retentionHours, ChronoUnit.HOURS));
         if (removed > 0) {
             log.info("Purged {} expired idempotency keys", removed);
         }
