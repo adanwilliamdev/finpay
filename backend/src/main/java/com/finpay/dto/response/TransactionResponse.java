@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 @Data
 @Builder
@@ -24,5 +24,5 @@ public class TransactionResponse {
     private String destinationWalletId;
     private BigDecimal balanceBefore;
     private BigDecimal balanceAfter;
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }
