@@ -148,7 +148,21 @@ public class AuthService {
         auditService.logAction("LOGOUT", "User", userId, null, null, "User logged out");
     }
 
+    private static final int WALLET_NUMBER_ATTEMPTS = 5;
+
+    /**
+     * "WP" + 16 hex chars (64 bits; fits the VARCHAR(20) column). The previous 8 chars (32 bits)
+     * reach a ~50% collision chance at roughly 77k wallets. The existence check is a cheap guard;
+     * the UNIQUE constraint remains the real protection (a violation surfaces as HTTP 409).
+     */
     private String generateWalletNumber() {
-        return "WP" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        for (int attempt = 0; attempt < WALLET_NUMBER_ATTEMPTS; attempt++) {
+            String candidate = "WP" + UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, 16).toUpperCase();
+            if (!walletRepository.existsByWalletNumber(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Could not allocate a wallet number. Please retry.");
     }
 }
