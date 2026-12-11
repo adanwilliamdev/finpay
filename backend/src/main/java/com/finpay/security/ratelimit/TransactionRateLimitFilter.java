@@ -1,0 +1,104 @@
+package com.finpay.security.ratelimit;
+
+import com.finpay.security.SecurityUtil;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+
+/**
+ * Throttles the money-moving endpoints (deposit, withdraw, transfer, reverse) per AUTHENTICATED
+ * USER, not per IP: users behind one NAT must not starve each other, and one user rotating
+ * addresses must not escape the limit.
+ * <p>
+ * Without it a script could submit thousands of requests that the business rules reject
+ * (insufficient balance, ...), and every rejection is persisted as a FAILED ledger row, so the
+ * ledger would grow without bound.
+ * <p>
+ * Runs in the Spring Security chain AFTER the JWT filter (it needs the authenticated principal);
+ * unauthenticated requests pass straight through and are answered 401 by the security layer.
+ * It lives in the security chain only: Boot's automatic registration as a plain servlet filter is
+ * switched off in SecurityConfig (same as {@link RateLimitFilter}).
+ * <p>
+ * State is in memory (per instance, reset on restart), like {@link RateLimitFilter}.
+ */
+@Component
+@Slf4j
+public class TransactionRateLimitFilter extends OncePerRequestFilter {
+
+    private final boolean enabled;
+    private final RateLimiter limiter;
+
+    public TransactionRateLimitFilter(
+            @Value("${finpay.rate-limit.enabled:true}") boolean enabled,
+            @Value("${finpay.rate-limit.transactions.max-requests:30}") int maxRequests,
+            @Value("${finpay.rate-limit.transactions.window-seconds:60}") int windowSeconds) {
+        this.enabled = enabled;
+        this.limiter = new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds));
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !enabled
+                || !HttpMethod.POST.matches(request.getMethod())
+                || !isMoneyMovement(request.getServletPath());
+    }
+
+    static boolean isMoneyMovement(String path) {
+        if (path == null) {
+            return false;
+        }
+        return "/transactions/deposit".equals(path)
+                || "/transactions/withdraw".equals(path)
+                || "/transactions/transfer".equals(path)
+                || (path.startsWith("/transactions/") && path.endsWith("/reverse"));
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                    FilterChain chain) throws ServletException, IOException {
+        String userId = SecurityUtil.getCurrentUserIdOrNull();
+        if (userId == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+
+        RateLimiter.Decision decision = limiter.tryAcquire(userId);
+        if (decision.allowed()) {
+            chain.doFilter(request, response);
+            return;
+        }
+
+        log.warn("Transaction rate limit exceeded on {} for user {}", request.getServletPath(), userId);
+        response.setStatus(429);
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(decision.retryAfterSeconds()));
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        // Same shape as GlobalExceptionHandler.ErrorResponse so the frontend reads it the same way.
+        response.getWriter().write(String.format(
+                "{\"timestamp\":\"%s\",\"status\":429,\"error\":\"Too Many Requests\","
+                        + "\"message\":\"Too many transaction requests. Try again in %d seconds.\",\"path\":\"%s\"}",
+                Instant.now(), decision.retryAfterSeconds(), request.getServletPath()));
+    }
+
+    @Scheduled(fixedDelay = 300_000L)
+    public void purgeExpired() {
+        int removed = limiter.purgeExpired();
+        if (removed > 0) {
+            log.debug("Purged {} expired transaction rate-limit windows", removed);
+        }
+    }
+}
