@@ -108,6 +108,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
+          trivyignores: .trivyignore
           scanners: vuln,secret
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -122,6 +123,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: finpay-backend
+          trivyignores: .trivyignore
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
@@ -130,6 +132,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: finpay-frontend
+          trivyignores: .trivyignore
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
