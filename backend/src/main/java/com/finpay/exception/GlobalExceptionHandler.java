@@ -1,6 +1,7 @@
 package com.finpay.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -144,6 +145,24 @@ public class GlobalExceptionHandler {
                 request.getDescription(false)
         );
         return new ResponseEntity<>(error, HttpStatus.UNAUTHORIZED);
+    }
+
+    // Per-account lockout after repeated wrong passwords. Same shape as the 429 produced by the
+    // per-IP RateLimitFilter, so the frontend handles both identically.
+    @ExceptionHandler(AccountTemporarilyLockedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountTemporarilyLocked(AccountTemporarilyLockedException ex,
+                                                                        WebRequest request) {
+        log.warn("Login refused, account temporarily locked ({}s left)", ex.getRetryAfterSeconds());
+        ErrorResponse error = new ErrorResponse(
+                Instant.now(),
+                HttpStatus.TOO_MANY_REQUESTS.value(),
+                "Too Many Requests",
+                "Too many failed login attempts. Try again in " + ex.getRetryAfterSeconds() + " seconds.",
+                request.getDescription(false)
+        );
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(error);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
