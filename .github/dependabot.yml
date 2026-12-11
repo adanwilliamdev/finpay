@@ -15,3 +15,7 @@ updates:
   - package-ecosystem: docker
     directory: /frontend
     schedule: { interval: monthly }
+  # docker-compose.yml images (postgres, redis, caddy), pinned by tag + digest.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
