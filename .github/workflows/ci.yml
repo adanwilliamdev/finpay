@@ -64,12 +64,18 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          # Node 20 is end of life; same major as the Docker build.
+          node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      # Second opinion next to Trivy: the registry's own advisory database, production
+      # dependencies only (the build toolchain never ships).
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Test
         run: npm test -- --watchAll=false
@@ -92,6 +98,7 @@ jobs:
         run: docker compose config -q
         env:
           POSTGRES_PASSWORD: ci-password
+          REDIS_PASSWORD: ci-redis-password
           JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-1234
 
       - name: Build backend image
@@ -141,3 +148,36 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+
+      # Software bill of materials (CycloneDX) of the source tree and of both images, kept as a
+      # build artifact so "what exactly is in this release?" has an answer.
+      - name: SBOM (source)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          format: cyclonedx
+          output: sbom-source.cdx.json
+
+      - name: SBOM (backend image)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finpay-backend
+          format: cyclonedx
+          output: sbom-backend-image.cdx.json
+
+      - name: SBOM (frontend image)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finpay-frontend
+          format: cyclonedx
+          output: sbom-frontend-image.cdx.json
+
+      - name: Upload SBOMs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom-*.cdx.json
