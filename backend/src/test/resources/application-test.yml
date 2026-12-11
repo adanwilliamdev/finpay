@@ -9,6 +9,10 @@ spring:
 finpay:
   seed:
     demo-users: false
+  deposit:
+    # Most integration tests fund wallets through the public deposit endpoint.
+    # DepositAuthorizationTest overrides this to cover the default (admin-only) behaviour.
+    self-service-enabled: true
   reversal:
     user-window-minutes: 30
   rate-limit:
