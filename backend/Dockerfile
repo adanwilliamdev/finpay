@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ---------- Build stage ----------
-FROM maven:3.9.9-eclipse-temurin-21 AS build
+# Base images are pinned by digest (reproducible builds); Dependabot bumps tag and digest together.
+FROM maven:3-eclipse-temurin-21@sha256:cb4a3b073836d89b4d9d5589abac7d3d4bf1fc68fb748a8aae5c5b31ae877f9c AS build
 WORKDIR /app
 
 # Maven Central rate-limits shared CI IPs (HTTP 429), sometimes for minutes at a time.
@@ -37,7 +38,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn-retry clean package -DskipTests
 
 # ---------- Runtime stage ----------
 # Same Java version the project is built and tested with (pom + CI): 21 LTS.
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 WORKDIR /app
 
 # Pull in Alpine security fixes published after the base image was built
