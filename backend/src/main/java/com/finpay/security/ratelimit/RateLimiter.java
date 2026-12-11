@@ -9,9 +9,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Fixed-window rate limiter keyed by an arbitrary string (IP, e-mail, ...).
  * <p>
  * Deliberately free of Spring/servlet types so it can be unit-tested in isolation and
- * swapped for a shared store (Redis) later without touching the filter.
+ * swapped for a shared store without touching the filter: see {@link RedisRateLimiter}.
  * <p>
- * Limitation: state is in memory, so limits apply per instance and reset on restart.
+ * This implementation keeps its state in memory, so limits apply per instance and reset on restart.
  */
 public class RateLimiter {
 
