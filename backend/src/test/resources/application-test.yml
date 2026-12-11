@@ -15,6 +15,9 @@ finpay:
     self-service-enabled: true
   reversal:
     user-window-minutes: 30
+  auth:
+    cookie:
+      secure: false
   rate-limit:
     # Integration tests register many users from the same (mock) IP.
     enabled: false
