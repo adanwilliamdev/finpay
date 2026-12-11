@@ -15,6 +15,14 @@ spring:
 finpay:
   seed:
     demo-users: true
+  deposit:
+    self-service-enabled: true
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
 
 jwt:
   # Development only. HS512 needs a key of at least 64 bytes (the previous dev key had 46
