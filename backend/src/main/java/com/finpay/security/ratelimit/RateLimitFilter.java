@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -39,17 +40,35 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimiter loginLimiter;
     private final RateLimiter registerLimiter;
 
+    /** Production constructor: the counters live where {@code finpay.rate-limit.store} says (memory or Redis). */
+    @Autowired
     public RateLimitFilter(
             @Value("${finpay.rate-limit.enabled:true}") boolean enabled,
             @Value("${finpay.rate-limit.trust-forwarded-for:false}") boolean trustForwardedFor,
             @Value("${finpay.rate-limit.login.max-requests:10}") int loginMax,
             @Value("${finpay.rate-limit.login.window-seconds:60}") int loginWindowSeconds,
             @Value("${finpay.rate-limit.register.max-requests:5}") int registerMax,
-            @Value("${finpay.rate-limit.register.window-seconds:3600}") int registerWindowSeconds) {
+            @Value("${finpay.rate-limit.register.window-seconds:3600}") int registerWindowSeconds,
+            RateLimiterFactory limiters) {
+        this(enabled, trustForwardedFor,
+                limiters.create("login", loginMax, Duration.ofSeconds(loginWindowSeconds)),
+                limiters.create("register", registerMax, Duration.ofSeconds(registerWindowSeconds)));
+    }
+
+    /** In-memory limiters (unit tests, or no shared store available). */
+    public RateLimitFilter(boolean enabled, boolean trustForwardedFor,
+                           int loginMax, int loginWindowSeconds, int registerMax, int registerWindowSeconds) {
+        this(enabled, trustForwardedFor,
+                new RateLimiter(loginMax, Duration.ofSeconds(loginWindowSeconds)),
+                new RateLimiter(registerMax, Duration.ofSeconds(registerWindowSeconds)));
+    }
+
+    private RateLimitFilter(boolean enabled, boolean trustForwardedFor,
+                            RateLimiter loginLimiter, RateLimiter registerLimiter) {
         this.enabled = enabled;
         this.trustForwardedFor = trustForwardedFor;
-        this.loginLimiter = new RateLimiter(loginMax, Duration.ofSeconds(loginWindowSeconds));
-        this.registerLimiter = new RateLimiter(registerMax, Duration.ofSeconds(registerWindowSeconds));
+        this.loginLimiter = loginLimiter;
+        this.registerLimiter = registerLimiter;
     }
 
     @Override
