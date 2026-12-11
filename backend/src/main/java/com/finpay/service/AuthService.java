@@ -5,10 +5,12 @@ import com.finpay.dto.request.RegisterRequest;
 import com.finpay.dto.response.AuthResponse;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
+import com.finpay.exception.InvalidRefreshTokenException;
 import com.finpay.exception.UserNotFoundException;
 import com.finpay.repository.UserRepository;
 import com.finpay.repository.WalletRepository;
 import com.finpay.security.JwtTokenProvider;
+import com.finpay.security.RefreshTokenService;
 import com.finpay.security.SecurityUtil;
 import com.finpay.security.TokenBlacklist;
 import io.jsonwebtoken.Claims;
@@ -40,9 +42,17 @@ public class AuthService {
     private final AuditService auditService;
     private final TokenBlacklist tokenBlacklist;
     private final LoginAttemptService loginAttemptService;
+    private final RefreshTokenService refreshTokenService;
+
+    /**
+     * What a successful sign-in produces: the public user data for the response body and the two
+     * tokens, which the controller puts in HttpOnly cookies (they never go in the body).
+     */
+    public record Session(AuthResponse user, String accessToken, String refreshToken) {
+    }
 
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
+    public Session register(RegisterRequest request) {
         String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
         log.info("Registering new user: {}", email);
 
@@ -82,20 +92,10 @@ public class AuthService {
 
         log.info("User registered successfully with ID: {}", user.getId());
 
-        // Generate token
-        String token = tokenProvider.generateToken(user);
-
-        return AuthResponse.builder()
-                .token(token)
-                .tokenType("Bearer")
-                .userId(user.getId())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .role(user.getRole().name())
-                .build();
+        return newSession(user);
     }
 
-    public AuthResponse login(LoginRequest request) {
+    public Session login(LoginRequest request) {
         log.info("Login attempt for user: {}", request.getEmail());
 
         // Refused before the password is checked while the account is serving a lockout.
@@ -126,39 +126,67 @@ public class AuthService {
             throw new IllegalArgumentException("User account is locked");
         }
 
-        String token = tokenProvider.generateToken(user);
-
-        return AuthResponse.builder()
-                .token(token)
-                .tokenType("Bearer")
-                .userId(user.getId())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .role(user.getRole().name())
-                .build();
+        return newSession(user);
     }
 
     /**
-     * Revokes the presented token (by its jti) until it would have expired anyway, so it
-     * stops working immediately instead of living out its full lifetime.
+     * Swaps a valid refresh token for a fresh access token and a rotated refresh token. The old
+     * refresh token stops working; presenting it again revokes the whole session (reuse detection).
      */
-    public void logout(String authorizationHeader) {
-        log.info("Logout attempt");
+    public Session refresh(String refreshToken) {
+        RefreshTokenService.Rotated rotated = refreshTokenService.rotate(refreshToken)
+                .orElseThrow(InvalidRefreshTokenException::new);
 
-        String token = authorizationHeader;
-        if (token != null && token.startsWith("Bearer ")) {
-            token = token.substring(7);
+        User user = userRepository.findById(rotated.userId())
+                .orElseThrow(InvalidRefreshTokenException::new);
+
+        // A refresh must not resurrect a session of an account disabled or locked since login.
+        if (!user.isEnabled() || !user.isAccountNonLocked()) {
+            refreshTokenService.revokeAllForUser(user.getId());
+            throw new InvalidRefreshTokenException();
         }
 
+        return new Session(toResponse(user), tokenProvider.generateToken(user), rotated.newToken());
+    }
+
+    /** The signed-in user, for the SPA to learn who it is after a page reload (it cannot read the cookie). */
+    public AuthResponse currentUser() {
+        return toResponse(SecurityUtil.getCurrentUser());
+    }
+
+    /**
+     * Revokes the presented access token (by its jti) until it would have expired anyway, and ends
+     * the refresh-token family, so the session stops working immediately instead of living out
+     * its lifetime.
+     */
+    public void logout(String accessToken, String refreshToken) {
+        log.info("Logout attempt");
+
+        String token = accessToken;
         if (token != null && !token.isBlank() && tokenProvider.validateToken(token)) {
             Claims claims = tokenProvider.parseClaims(token);
             tokenBlacklist.revoke(claims.getId(), claims.getExpiration().toInstant());
         }
 
+        refreshTokenService.revokeFamilyOf(refreshToken);
+
         // The JWT filter has already populated the security context if the token was valid;
         // otherwise the entry is attributed to SYSTEM.
         String userId = SecurityUtil.getCurrentUserIdOrNull();
         auditService.logAction("LOGOUT", "User", userId, null, null, "User logged out");
+    }
+
+    private Session newSession(User user) {
+        return new Session(toResponse(user), tokenProvider.generateToken(user), refreshTokenService.issue(user.getId()));
+    }
+
+    private static AuthResponse toResponse(User user) {
+        return AuthResponse.builder()
+                .userId(user.getId())
+                .email(user.getEmail())
+                .fullName(user.getFullName())
+                .role(user.getRole().name())
+                .build();
     }
 
     private static final int WALLET_NUMBER_ATTEMPTS = 5;
