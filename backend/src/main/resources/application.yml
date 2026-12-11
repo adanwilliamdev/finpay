@@ -33,6 +33,16 @@ spring:
     locations: classpath:db/migration
 
   data:
+    redis:
+      # Only used when finpay.rate-limit.store=redis. Short timeouts: a slow Redis must not slow
+      # down logins (the limiter falls back to its in-memory counters when Redis fails).
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 500ms
+      connect-timeout: 500ms
+      repositories:
+        enabled: false
     web:
       pageable:
         # Callers could ask for ?size=100000 and pull the whole ledger in one request.
@@ -78,10 +88,24 @@ finpay:
   idempotency:
     # How long an Idempotency-Key is remembered. A retry after this window is processed again.
     retention-hours: ${IDEMPOTENCY_RETENTION_HOURS:24}
+  auth:
+    cookie:
+      # Cookies carry the session (HttpOnly, SameSite=Strict). "Secure" keeps them off plain HTTP;
+      # only turn it off for local development over http://, never in production.
+      secure: ${AUTH_COOKIE_SECURE:true}
+    refresh-token:
+      ttl-days: ${REFRESH_TOKEN_TTL_DAYS:7}
+      # A session can never outlive this, however often it is refreshed.
+      absolute-lifetime-days: ${REFRESH_TOKEN_ABSOLUTE_DAYS:30}
+      # Re-sending a just-used token within this window (lost response, double click) is refused
+      # without revoking the session; after it, a reused token revokes the whole session.
+      reuse-grace-seconds: ${REFRESH_TOKEN_REUSE_GRACE_SECONDS:10}
   rate-limit:
     # Throttles POST /auth/login and /auth/register per client IP, and the money-moving endpoints per
-    # user. In memory, per instance: fine for a single replica; use a shared store (Redis) to scale out.
+    # user. "memory" counts per instance (fine for a single replica); "redis" shares the counters
+    # between instances (needed to scale the backend out) and survives restarts.
     enabled: ${RATE_LIMIT_ENABLED:true}
+    store: ${RATE_LIMIT_STORE:memory}
     # Only enable behind a proxy that APPENDS the real peer to X-Forwarded-For (e.g. the bundled
     # nginx). Otherwise the header is client-controlled and would let callers dodge the limit.
     trust-forwarded-for: ${RATE_LIMIT_TRUST_FORWARDED_FOR:false}
@@ -101,7 +125,8 @@ jwt:
   # No default on purpose: the application refuses to start without JWT_SECRET
   # (at least 64 characters, required by HS512). Generate one with: openssl rand -hex 32
   secret: ${JWT_SECRET}
-  expiration: ${JWT_EXPIRATION_MS:7200000} # 2 hours
+  # The access token is short-lived on purpose; the refresh token (finpay.auth) renews it silently.
+  expiration: ${JWT_EXPIRATION_MS:900000} # 15 minutes
 
 logging:
   level:
@@ -117,6 +142,11 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
 
 management:
+  health:
+    redis:
+      # Redis is optional (rate limiting falls back to memory): its outage must not mark the whole
+      # API unhealthy and get the container restarted.
+      enabled: false
   endpoints:
     web:
       exposure:
