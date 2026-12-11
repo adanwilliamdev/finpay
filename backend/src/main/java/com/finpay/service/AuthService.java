@@ -75,7 +75,7 @@ public class AuthService {
                 .accountNonLocked(true)
                 .build();
 
-        user = userRepository.save(user);
+        user = userRepository.saveAndFlush(user);
 
         // Create wallet for user
         Wallet wallet = Wallet.builder()
@@ -88,7 +88,8 @@ public class AuthService {
 
         wallet = walletRepository.save(wallet);
         user.setWallet(wallet);
-        userRepository.save(user);
+        // Flush so the user row exists before the refresh token (plain JDBC) references it via FK.
+        user = userRepository.saveAndFlush(user);
 
         log.info("User registered successfully with ID: {}", user.getId());
 
