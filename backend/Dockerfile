@@ -40,6 +40,10 @@ RUN --mount=type=cache,target=/root/.m2 mvn-retry clean package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
+# Pull in Alpine security fixes published after the base image was built
+# (busybox, openssl, sqlite-libs flagged by Trivy).
+RUN apk upgrade --no-cache
+
 # Run as an unprivileged user.
 RUN addgroup -S finpay && adduser -S finpay -G finpay
 COPY --from=build --chown=finpay:finpay /app/target/*.jar app.jar
