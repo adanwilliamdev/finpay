@@ -15,6 +15,7 @@ import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -38,6 +39,7 @@ public class AuthService {
     private final JwtTokenProvider tokenProvider;
     private final AuditService auditService;
     private final TokenBlacklist tokenBlacklist;
+    private final LoginAttemptService loginAttemptService;
 
     @Transactional
     public AuthResponse register(RegisterRequest request) {
@@ -96,9 +98,20 @@ public class AuthService {
     public AuthResponse login(LoginRequest request) {
         log.info("Login attempt for user: {}", request.getEmail());
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
-        );
+        // Refused before the password is checked while the account is serving a lockout.
+        loginAttemptService.assertNotLocked(request.getEmail());
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+            );
+        } catch (BadCredentialsException ex) {
+            // Only wrong passwords count (disabled/locked accounts throw other exceptions).
+            loginAttemptService.recordFailure(request.getEmail());
+            throw ex;
+        }
+        loginAttemptService.recordSuccess(request.getEmail());
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
