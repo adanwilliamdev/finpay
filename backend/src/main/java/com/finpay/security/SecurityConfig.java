@@ -3,6 +3,7 @@ package com.finpay.security;
 import com.finpay.security.ratelimit.RateLimitFilter;
 import com.finpay.security.ratelimit.TransactionRateLimitFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,13 +15,16 @@ import org.springframework.security.config.annotation.authentication.configurati
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.CorsFilter;
 
 @Configuration
@@ -34,22 +38,49 @@ public class SecurityConfig {
     private final TransactionRateLimitFilter transactionRateLimitFilter;
     private final CustomUserDetailsService userDetailsService;
 
+    /** Must match AuthCookies: the CSRF cookie is Secure unless local plain-HTTP development says otherwise. */
+    @Value("${finpay.auth.cookie.secure:true}")
+    private boolean cookieSecure;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        // The session now lives in cookies, which browsers attach on their own, so CSRF protection is
+        // on. Layers: SameSite=Strict cookies (no cross-site sending) + double-submit token: the SPA
+        // echoes the readable XSRF-TOKEN cookie in the X-XSRF-TOKEN header (axios does this itself).
+        CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        // The page lives at "/" while the API is under /api: a cookie scoped to /api would be
+        // invisible to the SPA's JavaScript.
+        csrfRepository.setCookiePath("/");
+        csrfRepository.setCookieCustomizer(cookie -> cookie.secure(cookieSecure).sameSite("Strict"));
+
+        // Requests that authenticate with an Authorization header carry no ambient credentials, so
+        // there is nothing to forge (a foreign site cannot set that header without CORS approval).
+        RequestMatcher bearerRequests = AuthCookies::hasBearerHeader;
+
         http
                 .cors(Customizer.withDefaults())
-                // Stateless API authenticated by a Bearer token (no cookies), so CSRF does not apply.
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfRepository)
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // Pre-session endpoints: login/register have no session to abuse; refresh is
+                        // only reachable with the Strict, /auth-scoped refresh cookie and its
+                        // result cannot be read cross-origin; a forged logout is harmless.
+                        .ignoringRequestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout")
+                        .ignoringRequestMatchers(bearerRequests))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         // The swagger paths are only reachable when springdoc is enabled
                         // (SWAGGER_ENABLED / dev profile); otherwise they simply 404.
-                        .requestMatchers("/auth/**", "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**").permitAll()
+                        // /auth/me is deliberately NOT listed: it needs a valid session.
+                        .requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
+                                "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**").permitAll()
                         .anyRequest().authenticated())
                 // Without this, an unauthenticated request gets 403; the frontend relies on 401
                 // (expired / revoked token) to send the user back to the login page.
                 .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authenticationProvider(authenticationProvider())
+                // Writes the XSRF-TOKEN cookie on every response (the token is otherwise loaded lazily).
+                .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
                 // Right after CORS: throttled responses (429) must still carry the CORS headers.
                 .addFilterAfter(rateLimitFilter, CorsFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
