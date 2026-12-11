@@ -54,6 +54,24 @@ finpay:
   seed:
     # Creates admin@finpay.com / user@finpay.com on startup. Off by default; NEVER enable in production.
     demo-users: ${SEED_DEMO_USERS:false}
+    # Passwords of the demo accounts. Blank: the "dev" profile uses the documented defaults, any
+    # other profile generates a random password and logs it ONCE.
+    admin-password: ${SEED_ADMIN_PASSWORD:}
+    user-password: ${SEED_USER_PASSWORD:}
+  deposit:
+    # false: only ADMINs can credit a wallet (deposits must come from a payment gateway / back
+    # office). true: any user may deposit into their own wallet - demos and local development only.
+    self-service-enabled: ${DEPOSIT_SELF_SERVICE_ENABLED:false}
+  login-lockout:
+    # Per-ACCOUNT protection against password guessing, persisted in the database (survives
+    # restarts, shared by all instances). After max-failures consecutive wrong passwords the
+    # account refuses logins for base-seconds, doubling on each further failure up to max-seconds.
+    # Complements the per-IP limiter below, which cannot stop a distributed attacker.
+    max-failures: ${LOGIN_LOCKOUT_MAX_FAILURES:5}
+    base-seconds: ${LOGIN_LOCKOUT_BASE_SECONDS:30}
+    max-seconds: ${LOGIN_LOCKOUT_MAX_SECONDS:1800}
+    # Failures older than this no longer count towards the next lockout.
+    failure-window-hours: ${LOGIN_LOCKOUT_WINDOW_HOURS:24}
   reversal:
     # How long after a transfer/withdrawal its sender may still reverse it (admins: unlimited)
     user-window-minutes: ${REVERSAL_USER_WINDOW_MINUTES:30}
@@ -61,7 +79,8 @@ finpay:
     # How long an Idempotency-Key is remembered. A retry after this window is processed again.
     retention-hours: ${IDEMPOTENCY_RETENTION_HOURS:24}
   rate-limit:
-    # Throttles POST /auth/login and /auth/register per client IP (in memory, per instance).
+    # Throttles POST /auth/login and /auth/register per client IP, and the money-moving endpoints per
+    # user. In memory, per instance: fine for a single replica; use a shared store (Redis) to scale out.
     enabled: ${RATE_LIMIT_ENABLED:true}
     # Only enable behind a proxy that APPENDS the real peer to X-Forwarded-For (e.g. the bundled
     # nginx). Otherwise the header is client-controlled and would let callers dodge the limit.
@@ -72,6 +91,11 @@ finpay:
     register:
       max-requests: ${RATE_LIMIT_REGISTER_MAX:5}
       window-seconds: ${RATE_LIMIT_REGISTER_WINDOW_SECONDS:3600}
+    # Money-moving endpoints (deposit, withdraw, transfer, reverse), per AUTHENTICATED USER.
+    # Stops a script from flooding the ledger with rejected (FAILED) attempts.
+    transactions:
+      max-requests: ${RATE_LIMIT_TRANSACTIONS_MAX:30}
+      window-seconds: ${RATE_LIMIT_TRANSACTIONS_WINDOW_SECONDS:60}
 
 jwt:
   # No default on purpose: the application refuses to start without JWT_SECRET
@@ -85,11 +109,12 @@ logging:
     org.springframework.security: INFO
 
 springdoc:
-  # Set SWAGGER_ENABLED=false to hide the API docs in a real deployment.
+  # OFF by default (the docs are public and map every endpoint). The "dev" profile turns them on;
+  # elsewhere set SWAGGER_ENABLED=true explicitly.
   api-docs:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
   swagger-ui:
-    enabled: ${SWAGGER_ENABLED:true}
+    enabled: ${SWAGGER_ENABLED:false}
 
 management:
   endpoints:
