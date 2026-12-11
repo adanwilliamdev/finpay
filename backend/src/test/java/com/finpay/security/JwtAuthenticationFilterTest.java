@@ -11,14 +11,17 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JwtAuthenticationFilterTest {
 
     private final JwtTokenProvider tokenProvider = mock(JwtTokenProvider.class);
     private final CustomUserDetailsService userDetailsService = mock(CustomUserDetailsService.class);
-    private final TokenBlacklist blacklist = new TokenBlacklist();
+    private final TokenBlacklist blacklist = mock(TokenBlacklist.class);
     private final JwtAuthenticationFilter filter =
             new JwtAuthenticationFilter(tokenProvider, userDetailsService, blacklist);
 
@@ -73,5 +76,16 @@ class JwtAuthenticationFilterTest {
         runFilter();
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void revokedTokenIsNotAuthenticatedAndTheUserIsNeverLoaded() throws Exception {
+        when(blacklist.isRevoked("jti-1")).thenReturn(true);
+        when(userDetailsService.loadUserByUsername("user@example.com")).thenReturn(user(true, true));
+
+        runFilter();
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(userDetailsService, never()).loadUserByUsername(anyString());
     }
 }
