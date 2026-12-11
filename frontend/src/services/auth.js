@@ -1,5 +1,6 @@
 import api from './api';
 
+// The session is held by HttpOnly cookies the browser manages; none of these calls handle a token.
 export const authService = {
   login: async (email, password) => {
     const response = await api.post('/auth/login', { email, password });
@@ -11,31 +12,20 @@ export const authService = {
     return response.data;
   },
 
+  // Who is signed in (the page cannot read the cookie). Rejects with 401 when nobody is.
+  me: async () => {
+    const response = await api.get('/auth/me');
+    return response.data;
+  },
+
   logout: async () => {
-    const token = localStorage.getItem(process.env.REACT_APP_TOKEN_KEY);
     try {
-      if (token) {
-        // The request interceptor attaches the Authorization header.
-        await api.post('/auth/logout');
-      }
+      // Revokes the session on the server and makes it clear the cookies.
+      await api.post('/auth/logout');
     } catch (error) {
-      // API down or token already expired: still log out locally.
-      console.warn('Could not revoke the token on the server:', error.message);
-    } finally {
-      localStorage.removeItem(process.env.REACT_APP_TOKEN_KEY);
+      // API down or session already gone: still sign out locally.
+      console.warn('Could not revoke the session on the server:', error.message);
     }
-  },
-
-  setAuthToken: (token) => {
-    if (token) {
-      localStorage.setItem(process.env.REACT_APP_TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(process.env.REACT_APP_TOKEN_KEY);
-    }
-  },
-
-  getAuthToken: () => {
-    return localStorage.getItem(process.env.REACT_APP_TOKEN_KEY);
   }
 };
 
