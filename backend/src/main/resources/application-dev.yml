@@ -13,6 +13,10 @@ spring:
     locations: classpath:db/migration
 
 finpay:
+  auth:
+    cookie:
+      # http://localhost: browsers drop Secure cookies on plain HTTP outside localhost.
+      secure: false
   seed:
     demo-users: true
   deposit:
@@ -28,7 +32,7 @@ jwt:
   # Development only. HS512 needs a key of at least 64 bytes (the previous dev key had 46
   # and would have made token generation fail with a WeakKeyException).
   secret: dev-only-secret-key-do-not-use-in-production-0123456789abcdef0123456789abcdef
-  expiration: 86400000
+  expiration: 900000
 
 logging:
   level:
