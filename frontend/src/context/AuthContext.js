@@ -1,12 +1,9 @@
-import React, { createContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authService } from '../services/auth';
-import { decodeJwtPayload, isTokenExpired, msUntilExpiry } from '../utils/jwt';
+import { setSessionExpiredHandler } from '../services/api';
 
 export const AuthContext = createContext();
-
-// setTimeout stores its delay in a 32-bit integer: larger values fire immediately.
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const userFromResponse = (response) => ({
   userId: response.userId,
@@ -19,58 +16,40 @@ export const AuthProvider = ({ children }) => {
   const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const expiryTimer = useRef(null);
 
   const clearSession = useCallback(() => {
-    clearTimeout(expiryTimer.current);
-    authService.setAuthToken(null);
     queryClient.clear();
     setUser(null);
   }, [queryClient]);
 
-  // Drops the session as soon as the token expires, instead of waiting for a request to fail with 401.
-  const scheduleExpiry = useCallback(
-    (payload) => {
-      clearTimeout(expiryTimer.current);
-      expiryTimer.current = setTimeout(clearSession, Math.min(msUntilExpiry(payload), MAX_TIMEOUT_MS));
-    },
-    [clearSession]
-  );
-
   useEffect(() => {
-    const token = authService.getAuthToken();
-    if (token) {
-      try {
-        const payload = decodeJwtPayload(token);
-        if (isTokenExpired(payload)) {
-          // Nothing to revoke on the server: the token is already dead.
-          authService.setAuthToken(null);
-        } else {
-          setUser({
-            userId: payload.sub,
-            email: payload.email,
-            fullName: payload.fullName,
-            role: payload.role,
-          });
-          scheduleExpiry(payload);
-        }
-      } catch (error) {
-        console.error('Error loading user:', error);
-        authService.setAuthToken(null);
-      }
-    }
-    setLoading(false);
-    return () => clearTimeout(expiryTimer.current);
-  }, [scheduleExpiry]);
+    let cancelled = false;
+
+    // When a refresh fails the session is over: drop the user, and ProtectedRoute sends them to /login.
+    setSessionExpiredHandler(clearSession);
+
+    // The tokens are HttpOnly cookies, invisible to JavaScript, so ask the server who we are.
+    // An expired access token is renewed transparently by the API client before this resolves.
+    authService
+      .me()
+      .then((response) => {
+        if (!cancelled) setUser(userFromResponse(response));
+      })
+      .catch(() => {
+        // Not signed in: nothing to restore.
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      setSessionExpiredHandler(null);
+    };
+  }, [clearSession]);
 
   const startSession = (response) => {
-    authService.setAuthToken(response.token);
     setUser(userFromResponse(response));
-    try {
-      scheduleExpiry(decodeJwtPayload(response.token));
-    } catch (error) {
-      console.warn('Could not read the token expiry:', error.message);
-    }
     return response;
   };
 
