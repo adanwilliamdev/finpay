@@ -1,0 +1,25 @@
+# TLS terminator for the optional "tls" compose profile.
+# Caddy obtains/renews certificates automatically for a public DOMAIN, or uses its internal CA
+# for "localhost". It forwards /api straight to the backend and everything else to the SPA's nginx.
+#
+# Caddy does not trust incoming X-Forwarded-* headers by default and overwrites X-Forwarded-For
+# with the real client address, which is exactly what the backend's rate limiter relies on
+# (RATE_LIMIT_TRUST_FORWARDED_FOR=true reads the last hop).
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	header {
+		# Only meaningful over HTTPS, so it lives here and not in nginx. No includeSubDomains /
+		# preload on purpose: those are hard to undo; add them once you are sure.
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}
