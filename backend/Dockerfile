@@ -4,35 +4,36 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
 
+# Maven Central rate-limits shared CI IPs (HTTP 429), sometimes for minutes at a time.
+# Artifacts are fetched from this mirror first and from Maven Central only as a fallback.
+# Override with: --build-arg MAVEN_MIRROR_URL=https://your-proxy/maven2
+ARG MAVEN_MIRROR_URL=https://maven-central.storage-download.googleapis.com/maven2
+
+RUN printf '%s\n' '<settings><mirrors><mirror><id>central-mirror</id><mirrorOf>central</mirrorOf><url>'"$MAVEN_MIRROR_URL"'</url></mirror></mirrors></settings>' > /root/mirror-settings.xml
+
+# Runs mvn against the mirror, then against Maven Central, repeated up to 3 rounds with a growing pause.
+COPY --chmod=755 <<'EOF' /usr/local/bin/mvn-retry
+#!/bin/sh
+for attempt in 1 2 3; do
+  echo ">>> mvn $* (attempt $attempt, mirror)"
+  mvn -B -s /root/mirror-settings.xml "$@" && exit 0
+  echo ">>> mvn $* (attempt $attempt, Maven Central)"
+  mvn -B "$@" && exit 0
+  if [ "$attempt" -lt 3 ]; then
+    echo ">>> failed, retrying in $((attempt * 20))s..."
+    sleep $((attempt * 20))
+  fi
+done
+echo ">>> mvn $* failed after 3 rounds"
+exit 1
+EOF
+
 # Copy only the pom first so the dependency layer is cached until pom.xml changes.
 COPY pom.xml .
-
-# Maven Central sometimes answers 429 to shared CI IPs (GitHub runners).
-# Retry the download with a growing pause; fail the build if every attempt fails.
-RUN --mount=type=cache,target=/root/.m2 \
-    for attempt in 1 2 3 4; do \
-      mvn dependency:go-offline -B && break; \
-      if [ "$attempt" -eq 4 ]; then \
-        echo "Dependency download failed after $attempt attempts"; \
-        exit 1; \
-      fi; \
-      echo "Dependency download failed (attempt $attempt), retrying in $((attempt * 30))s..."; \
-      sleep $((attempt * 30)); \
-    done
+RUN --mount=type=cache,target=/root/.m2 mvn-retry dependency:go-offline
 
 COPY src ./src
-
-# Reuses the same Maven cache; also retried, since plugins may still be fetched here.
-RUN --mount=type=cache,target=/root/.m2 \
-    for attempt in 1 2 3 4; do \
-      mvn clean package -DskipTests -B && break; \
-      if [ "$attempt" -eq 4 ]; then \
-        echo "Maven package failed after $attempt attempts"; \
-        exit 1; \
-      fi; \
-      echo "Maven package failed (attempt $attempt), retrying in $((attempt * 30))s..."; \
-      sleep $((attempt * 30)); \
-    done
+RUN --mount=type=cache,target=/root/.m2 mvn-retry clean package -DskipTests
 
 # ---------- Runtime stage ----------
 # Same Java version the project is built and tested with (pom + CI): 21 LTS.
