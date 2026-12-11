@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:d8b7ec839863b06e7767043b78fe457abac4a467d515669f33db72fa6a232f0d
     container_name: finpay-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-finpay}
@@ -44,6 +44,14 @@ services:
       # profile) that sets X-Forwarded-For to the real peer. This is only safe because the
       # backend publishes NO port to the host: do not add a "ports:" entry here.
       RATE_LIMIT_TRUST_FORWARDED_FOR: "true"
+      # Rate-limit counters live in Redis, so the limits hold with several backend replicas and
+      # survive restarts. Set RATE_LIMIT_STORE=memory to run without it (per-instance counters).
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-redis}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Defina REDIS_PASSWORD no arquivo .env (veja .env.example)}
+      # The session cookies are "Secure": browsers only send them over HTTPS (localhost excepted).
+      # Plain-HTTP local demos set AUTH_COOKIE_SECURE=false in .env; keep it true everywhere else.
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
     expose:
       - "8080"
     # Least privilege: the JVM needs no Linux capabilities and must not gain new ones.
@@ -53,12 +61,38 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 40s
+    restart: unless-stopped
+    networks:
+      - finpay-network
+
+  # Shared rate-limit counters. Disposable data (no persistence), reachable only from the compose
+  # network (no published port), protected by a password anyway.
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    container_name: finpay-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${REDIS_PASSWORD:?Defina REDIS_PASSWORD no arquivo .env (veja .env.example)}"]
+    environment:
+      # Lets redis-cli authenticate in the healthcheck without putting the password on its command line.
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # Runs as the unprivileged "redis" user from the start (the image's entrypoint only needs
+    # capabilities to switch users when it starts as root).
+    user: redis
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
     networks:
       - finpay-network
@@ -85,7 +119,7 @@ services:
   # "localhost" uses Caddy's internal CA (run `docker compose exec caddy caddy trust` once, or
   # accept the browser warning). Untested in CI - review before relying on it in production.
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     container_name: finpay-caddy
     profiles: ["tls"]
     environment:
