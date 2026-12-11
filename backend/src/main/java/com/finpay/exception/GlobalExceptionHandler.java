@@ -215,7 +215,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgumentException(IllegalArgumentException ex, WebRequest request) {
-        log.error("Illegal argument: {}", ex.getMessage());
+        // Client error (e.g. duplicate e-mail): WARN, not ERROR, so it does not trigger production alerts.
+        log.warn("Illegal argument: {}", ex.getMessage());
         ErrorResponse error = new ErrorResponse(
                 Instant.now(),
                 HttpStatus.BAD_REQUEST.value(),
