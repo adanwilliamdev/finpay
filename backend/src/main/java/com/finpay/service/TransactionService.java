@@ -62,6 +62,13 @@ public class TransactionService {
     @Value("${finpay.reversal.user-window-minutes:30}")
     private long reversalUserWindowMinutes;
 
+    /**
+     * Whether an ordinary user may credit their own wallet. There is no payment gateway behind a
+     * deposit, so allowing it means anyone can mint money: off by default, admins only.
+     */
+    @Value("${finpay.deposit.self-service-enabled:false}")
+    private boolean selfServiceDepositEnabled;
+
     // ------------------------------------------------------------------------------------
     // Deposit / withdrawal / transfer
     //
@@ -80,6 +87,9 @@ public class TransactionService {
     }
 
     public TransactionResponse deposit(DepositRequest request, String idempotencyKey, HttpServletRequest httpRequest) {
+        // Checked before anything else: no wallet lock, no idempotency record, no FAILED ledger row
+        // for a caller who was never allowed to deposit in the first place.
+        requireDepositPermission();
         log.info("Processing deposit of {} to wallet: {}", request.getAmount(), request.getWalletId());
         String hash = IdempotencyService.hash("DEPOSIT", request.getWalletId(),
                 canonical(request.getAmount()), nullToEmpty(request.getDescription()));
@@ -179,6 +189,12 @@ public class TransactionService {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private void requireDepositPermission() {
+        if (!selfServiceDepositEnabled && !SecurityUtil.isAdmin()) {
+            throw new AccessDeniedException("Deposits are restricted to administrators");
+        }
     }
 
     private TransactionResponse doDeposit(DepositRequest request, HttpServletRequest httpRequest) {
