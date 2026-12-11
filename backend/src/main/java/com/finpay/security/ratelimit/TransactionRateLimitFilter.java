@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -33,7 +34,7 @@ import java.time.Instant;
  * It lives in the security chain only: Boot's automatic registration as a plain servlet filter is
  * switched off in SecurityConfig (same as {@link RateLimitFilter}).
  * <p>
- * State is in memory (per instance, reset on restart), like {@link RateLimitFilter}.
+ * Counters live in memory or in Redis ({@code finpay.rate-limit.store}), like {@link RateLimitFilter}.
  */
 @Component
 @Slf4j
@@ -42,12 +43,24 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
     private final boolean enabled;
     private final RateLimiter limiter;
 
+    /** Production constructor: the counters live where {@code finpay.rate-limit.store} says (memory or Redis). */
+    @Autowired
     public TransactionRateLimitFilter(
             @Value("${finpay.rate-limit.enabled:true}") boolean enabled,
             @Value("${finpay.rate-limit.transactions.max-requests:30}") int maxRequests,
-            @Value("${finpay.rate-limit.transactions.window-seconds:60}") int windowSeconds) {
+            @Value("${finpay.rate-limit.transactions.window-seconds:60}") int windowSeconds,
+            RateLimiterFactory limiters) {
+        this(enabled, limiters.create("transactions", maxRequests, Duration.ofSeconds(windowSeconds)));
+    }
+
+    /** In-memory limiter (unit tests, or no shared store available). */
+    public TransactionRateLimitFilter(boolean enabled, int maxRequests, int windowSeconds) {
+        this(enabled, new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds)));
+    }
+
+    private TransactionRateLimitFilter(boolean enabled, RateLimiter limiter) {
         this.enabled = enabled;
-        this.limiter = new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds));
+        this.limiter = limiter;
     }
 
     @Override
