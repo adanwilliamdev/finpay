@@ -29,12 +29,23 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no arquivo .env (veja .env.example)}
       JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no arquivo .env (veja .env.example)}
       PORT: 8080
-      # Demo accounts (admin@finpay.com / user@finpay.com). Remove for any real deployment.
-      SEED_DEMO_USERS: "true"
-      # Traffic arrives through the bundled nginx, which appends the real client IP to X-Forwarded-For.
+      # Demo accounts (admin@finpay.com / user@finpay.com). OFF unless you opt in through .env.
+      # Without SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD a random password is generated and
+      # printed ONCE in the backend log: docker compose logs backend | grep -A4 "DEMO CREDENTIALS"
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-false}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+      # Regular users cannot credit their own wallet out of thin air (deposits are admin-only
+      # until a payment gateway is integrated). Set to "true" only for demos.
+      DEPOSIT_SELF_SERVICE_ENABLED: ${DEPOSIT_SELF_SERVICE_ENABLED:-false}
+      # Swagger UI is off by default (see README for how to turn it on locally).
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # Every request reaches the backend through a proxy of ours (nginx, or Caddy in the "tls"
+      # profile) that sets X-Forwarded-For to the real peer. This is only safe because the
+      # backend publishes NO port to the host: do not add a "ports:" entry here.
       RATE_LIMIT_TRUST_FORWARDED_FOR: "true"
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,8 +72,34 @@ services:
     networks:
       - finpay-network
 
+  # Optional TLS terminator. Start with:  docker compose --profile tls up -d
+  # Set DOMAIN in .env for a public host name (Let's Encrypt is automatic); the default
+  # "localhost" uses Caddy's internal CA (run `docker compose exec caddy caddy trust` once, or
+  # accept the browser warning). Untested in CI - review before relying on it in production.
+  caddy:
+    image: caddy:2-alpine
+    container_name: finpay-caddy
+    profiles: ["tls"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+    networks:
+      - finpay-network
+
 volumes:
   postgres_data:
+  caddy_data:
+  caddy_config:
 
 networks:
   finpay-network:
