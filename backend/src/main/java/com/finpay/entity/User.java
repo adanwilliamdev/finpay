@@ -56,6 +56,17 @@ public class User implements UserDetails {
     @Builder.Default
     private boolean accountNonLocked = true;
 
+    // Per-account brute-force protection; see LoginAttemptService. A temporary lockout is NOT
+    // expressed through accountNonLocked: that flag means "locked by an administrator" and also
+    // invalidates existing sessions, which an attacker guessing passwords must not be able to trigger.
+    @Column(nullable = false)
+    @Builder.Default
+    private int failedLoginAttempts = 0;
+
+    private Instant lockoutUntil;
+
+    private Instant lastFailedLoginAt;
+
     @CreatedDate
     @Column(updatable = false)
     private Instant createdAt;
