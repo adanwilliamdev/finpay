@@ -105,8 +105,10 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 
 ### 🔐 Segurança
 
-- Autenticação utilizando JWT (expiração padrão de 2 horas, configurável).
-- Logout com revogação do token no servidor (`jti`).
+- Sessão em **cookies `HttpOnly`** (`Secure`, `SameSite=Strict`): o navegador nunca expõe o token ao JavaScript, então um XSS não consegue roubá-lo (antes ele ficava no `localStorage`).
+- **Access token JWT curto (15 min)** + **refresh token rotativo** (opaco, 256 bits, só o hash SHA-256 é gravado; uso único; 7 dias, no máximo 30 dias desde o login). Reutilizar um refresh token já usado revoga a sessão inteira (detecção de roubo).
+- **Proteção CSRF** (double submit): o frontend devolve o cookie `XSRF-TOKEN` no header `X-XSRF-TOKEN` em toda escrita autenticada por cookie.
+- Logout com revogação no servidor (`jti` do access token + família do refresh token) e limpeza dos cookies.
 - A aplicação não inicia sem um `JWT_SECRET` válido (mínimo de 64 caracteres, exigido pelo HS512).
 - Criptografia de senhas com BCrypt.
 - Controle de acesso por perfil (ADMIN e USER).
@@ -163,7 +165,7 @@ Rejeições por regras de negócio retornam `409 Conflict`, enquanto operações
 
 ### 3.1 Rate limiting
 
-`POST /auth/login` (10/min por IP) e `POST /auth/register` (5/h por IP) são limitados por uma janela fixa em memória. Acima do limite a requisição nem chega ao controller: `429 Too Many Requests` com o header `Retry-After`. O IP vem de `getRemoteAddr()`; `X-Forwarded-For` só é considerado com `RATE_LIMIT_TRUST_FORWARDED_FOR=true` e, nesse caso, usa-se o **último** salto (o acrescentado pelo seu proxy), porque os anteriores podem ser forjados pelo cliente. A mesma regra vale para o IP gravado nas transações e na auditoria. Limitação: o estado é por instância e zera ao reiniciar; com várias réplicas, mover para Redis.
+`POST /auth/login` (10/min por IP) e `POST /auth/register` (5/h por IP) são limitados por uma janela fixa. Acima do limite a requisição nem chega ao controller: `429 Too Many Requests` com o header `Retry-After`. O IP vem de `getRemoteAddr()`; `X-Forwarded-For` só é considerado com `RATE_LIMIT_TRUST_FORWARDED_FOR=true` e, nesse caso, usa-se o **último** salto (o acrescentado pelo seu proxy), porque os anteriores podem ser forjados pelo cliente. A mesma regra vale para o IP gravado nas transações e na auditoria. Onde ficam os contadores é configurável em `RATE_LIMIT_STORE`: `memory` (por instância, zera ao reiniciar; suficiente para uma réplica) ou `redis` (compartilhado entre réplicas e sobrevive a reinício; **padrão no Docker Compose**). A atualização no Redis é um único script Lua (`INCR` + `PEXPIRE`), então uma chave nunca fica sem expiração. Se o Redis cair, o limitador cai para os contadores em memória da instância: a proteção degrada, a API não fica fora do ar.
 
 ### 4. Auditoria e integridade
 
@@ -251,7 +253,7 @@ finpay/
 
 - Docker e Docker Compose
 - Java 21 e Maven 3.9+ (para rodar o backend localmente)
-- Node.js 18+ (para rodar o frontend localmente)
+- Node.js 22+ (para rodar o frontend localmente)
 - PostgreSQL 15+ (para execução local)
 
 ### 🐳 Executando com Docker
@@ -274,9 +276,11 @@ O backend **não inicia sem `JWT_SECRET`** e o Compose exige `POSTGRES_PASSWORD`
 
 ```bash
 cp .env.example .env
-# edite o .env: defina POSTGRES_PASSWORD e gere o JWT_SECRET com
+# edite o .env: defina POSTGRES_PASSWORD e REDIS_PASSWORD e gere o JWT_SECRET com
 openssl rand -hex 32
 ```
+
+> Os cookies de sessão são `Secure` por padrão. O `.env.example` traz `AUTH_COOKIE_SECURE=false` apenas para a demonstração local em `http://localhost:3000`; em produção use o perfil `tls` (HTTPS) e mantenha `true`.
 
 O `.env.example` já traz `SEED_DEMO_USERS=true`, que cria as contas de demonstração (veja [Credenciais de Demonstração](#-credenciais-de-demonstração)). Para uma implantação real, remova essa linha.
 
@@ -359,7 +363,12 @@ O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor
 |---|---|---|---|
 | `JWT_SECRET` | **Sim** | — | Chave de assinatura JWT (mínimo 64 caracteres) |
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` | Não | `localhost` / `finpay_user` / `finpay_password` | Conexão com o PostgreSQL |
-| `JWT_EXPIRATION_MS` | Não | `7200000` (2h) | Validade do token |
+| `JWT_EXPIRATION_MS` | Não | `900000` (15 min) | Validade do access token (o refresh token o renova sem novo login) |
+| `REFRESH_TOKEN_TTL_DAYS` / `REFRESH_TOKEN_ABSOLUTE_DAYS` | Não | `7` / `30` | Validade de cada refresh token e limite total de uma sessão, por mais que seja renovada |
+| `REFRESH_TOKEN_REUSE_GRACE_SECONDS` | Não | `10` | Janela em que reenviar um refresh token recém-usado (resposta perdida, duplo clique) é só recusado; depois dela, o reuso revoga a sessão |
+| `AUTH_COOKIE_SECURE` | Não | `true` | Marca os cookies de sessão como `Secure` (só HTTPS). `false` **apenas** para HTTP local |
+| `RATE_LIMIT_STORE` | Não | `memory` (`redis` no Compose) | Onde ficam os contadores do rate limit |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Não | `localhost` / `6379` / — | Conexão com o Redis (usado com `RATE_LIMIT_STORE=redis`) |
 | `REVERSAL_USER_WINDOW_MINUTES` | Não | `30` | Janela para o remetente reverter uma operação |
 | `IDEMPOTENCY_RETENTION_HOURS` | Não | `24` | Por quanto tempo uma `Idempotency-Key` é lembrada |
 | `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:3000,http://localhost:3001` | Origens permitidas, separadas por vírgula |
@@ -424,9 +433,13 @@ Nunca habilite o seeder de demonstração em produção.
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `POST` | `/api/auth/register` | Registrar usuário |
-| `POST` | `/api/auth/login` | Realizar login |
-| `POST` | `/api/auth/logout` | Realizar logout (revoga o token) |
+| `POST` | `/api/auth/register` | Registrar usuário (define os cookies de sessão) |
+| `POST` | `/api/auth/login` | Realizar login (define os cookies de sessão) |
+| `POST` | `/api/auth/refresh` | Troca o refresh cookie por um novo access token e rotaciona o refresh token |
+| `GET` | `/api/auth/me` | Usuário da sessão atual (`401` se não houver sessão) |
+| `POST` | `/api/auth/logout` | Encerra a sessão (revoga os tokens e limpa os cookies) |
+
+Os tokens **não vêm no corpo** das respostas: só nos cookies `finpay_at` (access, `Path=/api`) e `finpay_rt` (refresh, `Path=/api/auth`). Clientes que não são navegador ainda podem enviar `Authorization: Bearer <access token>` (requisições assim não precisam do token CSRF).
 
 ### 💳 Wallets
 
@@ -466,6 +479,10 @@ Os **testes de integração usam PostgreSQL real via Testcontainers**, então pr
 |---|---|
 | `TransactionConcurrencyTest` | Transferências opostas simultâneas conservam o dinheiro e não geram deadlock; disputa por saldo nunca deixa a carteira negativa e registra as rejeições como `FAILED`; reversões simultâneas da mesma transação: só uma vence; retentativa com a mesma `Idempotency-Key` move o dinheiro uma vez só (inclusive em requisições simultâneas); regras de autorização de reversão, saque e transferência |
 | `TransactionApiTest` | Fluxo HTTP completo com a cadeia de segurança real: registro, JWT, logout revogando o token, `Idempotency-Key`, códigos 400/401/403/422 |
+| `AuthSessionApiTest` | Sessão por cookie de ponta a ponta: cookies `HttpOnly`/`SameSite=Strict` e token fora do corpo, `/auth/me`, CSRF obrigatório em escritas por cookie, rotação do refresh token, reuso de token roubado revogando a sessão, logout |
+| `RefreshTokenServiceTest` | No PostgreSQL real: uso único, reuso revoga a família, expirado/desconhecido recusados, só o hash é gravado, logout e revogação por usuário |
+| `AuthCookiesTest` | Atributos dos cookies, `Secure` configurável, limpeza, prioridade do header `Bearer` sobre o cookie |
+| `RedisRateLimiterTest` | Limite compartilhado, `Retry-After` pelo TTL, chaves isoladas, `reset`, queda do Redis cai para o limitador em memória (não precisam de Docker) |
 | `WalletTest` | Regras de crédito/débito da entidade e ausência de recursão em `equals`/`hashCode` |
 | `JwtTokenProviderTest` | Segredo fraco impede a inicialização, `jti` único por token, token adulterado/expirado rejeitado |
 | `TokenBlacklistTest` | Revogação gravada no PostgreSQL: vale para uma instância nova (sobrevive a reinício), revogar duas vezes não falha, expirados são removidos |
@@ -494,13 +511,15 @@ O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Test
 - [x] Idempotência de requisições financeiras.
 - [x] Testes de concorrência.
 - [x] Pipeline de CI (GitHub Actions).
-- [x] Rate limiting em `/auth/login` e `/auth/register` (em memória, por instância).
+- [x] Rate limiting em `/auth/login` e `/auth/register` (em memória ou Redis, por `RATE_LIMIT_STORE`).
 - [x] Versionar o `package-lock.json` do frontend (Dockerfile e CI usam `npm ci`).
-- [ ] Refresh token (hoje o token dura 2h e é revogado apenas no logout).
+- [x] Refresh token rotativo com detecção de reuso (access token de 15 min).
 - [x] Lista de tokens revogados persistida no PostgreSQL (sobrevive a reinício e é compartilhada entre instâncias).
 - [x] Bloqueio temporário por conta após senhas erradas seguidas (persistido no banco).
-- [ ] Rate limiters por IP/usuário em Redis (hoje em memória, por instância: ok para uma réplica).
-- [ ] Token de acesso em cookie `httpOnly` + refresh token rotativo (hoje o JWT fica no `localStorage`; a CSP restritiva reduz o risco de XSS, mas não o elimina).
+- [x] Rate limiters por IP/usuário em Redis (compartilhados entre réplicas).
+- [x] Token de acesso em cookie `HttpOnly` + CSRF (o JWT não fica mais no `localStorage`).
+- [x] Imagens Docker fixadas por digest (Dependabot atualiza tag e digest), CodeQL, SBOM (CycloneDX) e `npm audit` no CI.
+- [ ] Migrar o frontend do Create React App (descontinuado) para Vite.
 - [ ] Deploy automatizado (CD).
 - [ ] Integração com serviços externos de pagamento.
 - [ ] Notificações de movimentações financeiras.
@@ -567,7 +586,10 @@ Este projeto está licenciado sob a **MIT License**.
 - **Valores monetários:** `@Digits(integer = 17, fraction = 2)` nos DTOs de depósito, saque e transferência; antes, `10.999` era aceito e o banco arredondava, divergindo do saldo em memória.
 - **E-mail e documento:** cadastro normaliza o e-mail para minúsculas e a migration `V10` cria índice único em `lower(email)` (falha se já existirem contas que diferem só pela caixa: unifique-as antes). `documentNumber` passa por validação real de CPF/CNPJ (`ValidationUtil`), também no frontend.
 - **Sessão x conta desativada:** o filtro JWT recusa tokens de contas desativadas, bloqueadas ou expiradas.
-- **Versões alinhadas:** imagens Docker usam Java 21 e Node 20, as mesmas versões do CI.
-- **Frontend:** cliente HTTP único (`services/api.js`); logout limpa o token local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
+- **Versões alinhadas:** imagens Docker usam Java 21 e Node 22 (o Node 20 chegou ao fim da vida em abril de 2026), as mesmas versões do CI.
+- **Imagens reproduzíveis:** todas as imagens base (Maven, Temurin, Node, nginx, PostgreSQL, Redis, Caddy) são fixadas por `tag@sha256`. O Dependabot (`docker` e `docker-compose`) propõe a atualização de tag e digest juntos; o `apk upgrade` no build continua trazendo correções do Alpine.
+- **Contêineres sem root:** backend e frontend (nginx oficial, fixado por digest, rodando como usuário `nginx` na porta 8080) e Redis rodam sem privilégios, com `cap_drop: ALL` e `no-new-privileges`.
+- **Frontend:** cliente HTTP único (`services/api.js`) sem nenhum token no JavaScript: envia os cookies, devolve o token CSRF e, ao receber `401`, faz **um** refresh compartilhado entre requisições simultâneas (e serializado entre abas com Web Locks, porque o refresh token é de uso único) e repete a requisição; o logout limpa a sessão local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
 - **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
-- **Dependabot** semanal (Maven/npm) e job de build das imagens Docker no CI.
+- **Dependabot** semanal (Maven/npm) e mensal (Docker/Compose/Actions), e job de build das imagens Docker no CI.
+- **Análise no CI:** Trivy (dependências, segredos e imagens), **CodeQL** (Java e JavaScript, workflow `codeql.yml`; desative o "default setup" do CodeQL nas configurações do repositório, senão o GitHub recusa os resultados), `npm audit` das dependências de produção e **SBOM CycloneDX** do código e das duas imagens, publicado como artefato do build.
