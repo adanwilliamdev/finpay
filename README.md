@@ -28,7 +28,7 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 ### 🎯 Principais diferenciais
 
 - Arquitetura Full Stack com Java, Spring Boot e React.
-- Autenticação e autorização utilizando JWT.
+- Autenticação com cookies `HttpOnly`, access token JWT curto e refresh token rotativo com detecção de reuso, além de proteção CSRF e bloqueio de conta contra tentativas de senha.
 - Ledger para registro e rastreabilidade de operações financeiras.
 - Controle de concorrência com bloqueios pessimistas e otimistas.
 - Reversão de transações com validação de regras de negócio.
@@ -52,7 +52,7 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 | Spring Data JPA | Persistência de dados |
 | PostgreSQL | Banco de dados relacional |
 | Flyway | Versionamento e migrations |
-| JWT | Autenticação baseada em tokens |
+| JWT + cookies `HttpOnly` | Access token curto, refresh token rotativo e proteção CSRF |
 | Lombok | Redução de código boilerplate |
 | Jakarta Validation | Validação de dados |
 | OpenAPI / Swagger | Documentação da API |
