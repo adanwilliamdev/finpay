@@ -1,0 +1,7 @@
+# Spring Framework 6.2.x (spring-webmvc 6.2.19, managed by Spring Boot 3.5.x).
+# The OSS fix exists only in Spring Framework 7.0.9 (Spring Boot 4); 6.2.20 is Enterprise Support only.
+# Not exploitable here: the backend is a REST API and uses neither XsltView nor view-rendering
+# catch-all mappings (CVE-2026-47884), nor Server-Sent Events with views (CVE-2026-47890).
+# Verified by grep of backend/src. Re-evaluate on the expiry date or when migrating to Spring Boot 4.
+CVE-2026-47884 exp:2027-03-31
+CVE-2026-47890 exp:2027-03-31
