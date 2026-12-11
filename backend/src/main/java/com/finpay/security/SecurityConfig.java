@@ -1,6 +1,7 @@
 package com.finpay.security;
 
 import com.finpay.security.ratelimit.RateLimitFilter;
+import com.finpay.security.ratelimit.TransactionRateLimitFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -30,6 +31,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final RateLimitFilter rateLimitFilter;
+    private final TransactionRateLimitFilter transactionRateLimitFilter;
     private final CustomUserDetailsService userDetailsService;
 
     @Bean
@@ -40,6 +42,8 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // The swagger paths are only reachable when springdoc is enabled
+                        // (SWAGGER_ENABLED / dev profile); otherwise they simply 404.
                         .requestMatchers("/auth/**", "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**").permitAll()
                         .anyRequest().authenticated())
                 // Without this, an unauthenticated request gets 403; the frontend relies on 401
@@ -48,7 +52,10 @@ public class SecurityConfig {
                 .authenticationProvider(authenticationProvider())
                 // Right after CORS: throttled responses (429) must still carry the CORS headers.
                 .addFilterAfter(rateLimitFilter, CorsFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // Needs the authenticated principal, so it goes right after the JWT filter
+                // (this call must stay below the one that registers the JWT filter).
+                .addFilterAfter(transactionRateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
@@ -57,6 +64,14 @@ public class SecurityConfig {
     @Bean
     public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter filter) {
         FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<TransactionRateLimitFilter> transactionRateLimitFilterRegistration(
+            TransactionRateLimitFilter filter) {
+        FilterRegistrationBean<TransactionRateLimitFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
     }
