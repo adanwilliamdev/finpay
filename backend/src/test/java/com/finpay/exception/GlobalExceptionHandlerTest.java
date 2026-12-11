@@ -58,4 +58,13 @@ class GlobalExceptionHandlerTest {
                 new HttpRequestMethodNotSupportedException("GET"), request);
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
     }
+
+    @Test
+    void accountLockoutIs429WithRetryAfter() {
+        ResponseEntity<GlobalExceptionHandler.ErrorResponse> response = handler.handleAccountTemporarilyLocked(
+                new AccountTemporarilyLockedException(42), request);
+        assertEquals(HttpStatus.TOO_MANY_REQUESTS, response.getStatusCode());
+        assertEquals("42", response.getHeaders().getFirst("Retry-After"));
+        assertEquals(true, response.getBody().message().contains("42 seconds"));
+    }
 }
