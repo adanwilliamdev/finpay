@@ -1,0 +1,47 @@
+name: CodeQL
+
+# Static analysis of the source (injection, unsafe deserialization, XSS sinks, weak crypto, ...).
+# Complements Trivy, which looks at dependencies and images, not at our own code.
+#
+# If "CodeQL default setup" is enabled in Settings > Code security, turn it off: GitHub refuses
+# results uploaded by an advanced workflow like this one while default setup is on.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1' # weekly: new queries also flag old code
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write # upload the findings to the Security tab
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java-kotlin, javascript-typescript]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          # No build needed: CodeQL extracts Java and JavaScript straight from the sources.
+          build-mode: none
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
