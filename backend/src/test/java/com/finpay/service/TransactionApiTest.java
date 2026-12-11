@@ -2,6 +2,7 @@ package com.finpay.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.finpay.security.AuthCookies;
 import com.finpay.support.AbstractPostgresIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +45,9 @@ class TransactionApiTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
-        String token = json.get("token").asText();
+        // The token is no longer in the body: it only travels in the HttpOnly access cookie. The
+        // tests send it back as a Bearer header, which the API still accepts for non-browser clients.
+        String token = result.getResponse().getCookie(AuthCookies.ACCESS_COOKIE).getValue();
         String userId = json.get("userId").asText();
 
         MvcResult wallet = mockMvc.perform(get("/wallets/user/" + userId).header("Authorization", "Bearer " + token))
