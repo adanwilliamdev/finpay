@@ -495,7 +495,7 @@ O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Test
 - [x] Testes de concorrência.
 - [x] Pipeline de CI (GitHub Actions).
 - [x] Rate limiting em `/auth/login` e `/auth/register` (em memória, por instância).
-- [ ] Versionar o `package-lock.json` do frontend (rode `npm install` uma vez; Dockerfile e CI já usam `npm ci` quando ele existe).
+- [x] Versionar o `package-lock.json` do frontend (Dockerfile e CI usam `npm ci`).
 - [ ] Refresh token (hoje o token dura 2h e é revogado apenas no logout).
 - [x] Lista de tokens revogados persistida no PostgreSQL (sobrevive a reinício e é compartilhada entre instâncias).
 - [x] Bloqueio temporário por conta após senhas erradas seguidas (persistido no banco).
@@ -556,7 +556,7 @@ Este projeto está licenciado sob a **MIT License**.
 - **Erros HTTP corretos:** JSON malformado, parâmetro com tipo errado, verbo HTTP inválido e conflito de unicidade agora respondem 400/405/409 (antes, 500). Login em conta desativada/bloqueada responde 403.
 - **Paginação limitada:** `size` máximo de 100 por página (`spring.data.web.pageable.max-page-size`).
 - **Health check:** `GET /api/actuator/health` (somente `health` exposto); usado pelos healthchecks do Docker e pelo `depends_on` do Compose.
-- **Contêineres:** backend roda como usuário não-root, heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`Content-Security-Policy`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`). Antes, esses cabeçalhos **não chegavam** ao navegador: o nginx só herda `add_header` do `server` em `location` que não declara nenhum, e todas declaravam `Cache-Control`. Agora cada `location` inclui `frontend/nginx/security-headers.conf`.
+- **Contêineres:** backend e frontend rodam como usuário não-root (o frontend usa `nginxinc/nginx-unprivileged`, que escuta na porta 8080 do contêiner; no host continua em `localhost:3000`), ambos com `cap_drop: ALL` e `no-new-privileges`, e as imagens executam `apk upgrade` no build para incorporar correções do Alpine publicadas depois da imagem base; heap dimensionado pelo limite do contêiner, heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`Content-Security-Policy`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`). Antes, esses cabeçalhos **não chegavam** ao navegador: o nginx só herda `add_header` do `server` em `location` que não declara nenhum, e todas declaravam `Cache-Control`. Agora cada `location` inclui `frontend/nginx/security-headers.conf`.
 - **IP do cliente confiável:** o backend não publica porta no host, o frontend usa `/api` na mesma origem e o nginx **sobrescreve** `X-Forwarded-For` com o endereço do par que conectou. Antes, o navegador falava direto com a porta 8080 e podia forjar o cabeçalho para escapar do rate limit e falsificar o IP da auditoria.
 - **Depósito:** só ADMIN credita carteiras, a menos que `DEPOSIT_SELF_SERVICE_ENABLED=true` (demonstração). Não há gateway de pagamento por trás do endpoint.
 - **Seeder:** as senhas públicas (`Admin@123`/`User@123`) só existem no profile `dev`; nos demais, senha configurada ou aleatória (impressa uma vez).
