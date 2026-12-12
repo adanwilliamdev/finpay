@@ -1,7 +1,6 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
-import { useAuth } from './hooks/useAuth';
 import Login from './components/Auth/Login';
 import Register from './components/Auth/Register';
 import Dashboard from './components/Dashboard/Dashboard';
@@ -9,17 +8,8 @@ import WalletOverview from './components/Wallet/WalletOverview';
 import TransferForm from './components/Wallet/TransferForm';
 import TransactionList from './components/Transactions/TransactionList';
 import Navbar from './components/Common/Navbar';
+import ProtectedRoute from './components/Common/ProtectedRoute';
 import './App.css';
-
-const PrivateRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
-
-  if (loading) {
-    return <div className="loading-container"><div className="loading-spinner"></div></div>;
-  }
-
-  return isAuthenticated ? children : <Navigate to="/login" />;
-};
 
 function App() {
   return (
@@ -31,25 +21,27 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
             <Route path="/" element={
-              <PrivateRoute>
+              <ProtectedRoute>
                 <Dashboard />
-              </PrivateRoute>
+              </ProtectedRoute>
             } />
             <Route path="/wallet" element={
-              <PrivateRoute>
+              <ProtectedRoute>
                 <WalletOverview />
-              </PrivateRoute>
+              </ProtectedRoute>
             } />
             <Route path="/transfer" element={
-              <PrivateRoute>
+              <ProtectedRoute>
                 <TransferForm />
-              </PrivateRoute>
+              </ProtectedRoute>
             } />
             <Route path="/transactions" element={
-              <PrivateRoute>
+              <ProtectedRoute>
                 <TransactionList />
-              </PrivateRoute>
+              </ProtectedRoute>
             } />
+            {/* Unknown URLs (nginx serves index.html for any path) go home instead of a blank page. */}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
       </div>
