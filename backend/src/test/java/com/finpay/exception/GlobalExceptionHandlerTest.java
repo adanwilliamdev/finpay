@@ -2,7 +2,9 @@ package com.finpay.exception;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpInputMessage;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -13,6 +15,7 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,6 +60,26 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<?> response = handler.handleMethodNotSupported(
                 new HttpRequestMethodNotSupportedException("GET"), request);
         assertEquals(HttpStatus.METHOD_NOT_ALLOWED, response.getStatusCode());
+    }
+
+    @Test
+    void unknownRouteIs404NotAServerError() {
+        ResponseEntity<?> response = handler.handleGlobalException(
+                new NoResourceFoundException(HttpMethod.GET, "does-not-exist"), request);
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+    }
+
+    @Test
+    void unexpectedFailureStillIs500() {
+        ResponseEntity<?> response = handler.handleGlobalException(new RuntimeException("boom"), request);
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+    }
+
+    @Test
+    void concurrentUpdateConflictIs409() {
+        ResponseEntity<?> response = handler.handleConcurrencyFailure(
+                new OptimisticLockingFailureException("stale version"), request);
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
     }
 
     @Test
