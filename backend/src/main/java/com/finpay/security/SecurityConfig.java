@@ -81,6 +81,9 @@ public class SecurityConfig {
                 .authenticationProvider(authenticationProvider())
                 // Writes the XSRF-TOKEN cookie on every response (the token is otherwise loaded lazily).
                 .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+                // Before CsrfFilter, so the XSRF-TOKEN cookie is written through a wrapper that
+                // adds SameSite=Strict (and Secure) however the repository sets it.
+                .addFilterBefore(new XsrfCookieAttributesFilter(cookieSecure), CsrfFilter.class)
                 // Right after CORS: throttled responses (429) must still carry the CORS headers.
                 .addFilterAfter(rateLimitFilter, CorsFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
