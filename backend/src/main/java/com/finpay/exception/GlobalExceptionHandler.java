@@ -3,6 +3,7 @@ package com.finpay.exception;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.AccountStatusException;
@@ -189,7 +190,8 @@ public class GlobalExceptionHandler {
         log.error("Validation error: {}", ex.getMessage());
         Map<String, String> fieldErrors = new HashMap<>();
         ex.getBindingResult().getAllErrors().forEach((error) -> {
-            String fieldName = ((FieldError) error).getField();
+            // Class-level constraints produce an ObjectError, which is not a FieldError.
+            String fieldName = error instanceof FieldError fieldError ? fieldError.getField() : error.getObjectName();
             String errorMessage = error.getDefaultMessage();
             fieldErrors.put(fieldName, errorMessage);
         });
@@ -264,8 +266,27 @@ public class GlobalExceptionHandler {
                 request.getDescription(false)), status);
     }
 
+    // Two requests raced on the same row (optimistic version check, lock timeout, deadlock victim).
+    // The operation was rolled back, so the client can simply retry: a conflict, not a server bug.
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ErrorResponse> handleConcurrencyFailure(ConcurrencyFailureException ex, WebRequest request) {
+        log.warn("Concurrent update conflict: {}", ex.getMessage());
+        return build(HttpStatus.CONFLICT, "Conflict",
+                "Another operation on the same data was in progress. Please retry.", request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGlobalException(Exception ex, WebRequest request) {
+        // Spring MVC's own client errors (unknown route -> NoResourceFoundException, unsupported
+        // media type, missing request parameter, ...) already know their status. Without this check
+        // the catch-all below reported every one of them as HTTP 500.
+        if (ex instanceof org.springframework.web.ErrorResponse springError) {
+            HttpStatus status = HttpStatus.resolve(springError.getStatusCode().value());
+            if (status != null && status.is4xxClientError()) {
+                log.warn("Client error {}: {}", status.value(), ex.getMessage());
+                return build(status, status.getReasonPhrase(), "The request could not be processed.", request);
+            }
+        }
         log.error("Unexpected error occurred", ex);
         ErrorResponse error = new ErrorResponse(
                 Instant.now(),
