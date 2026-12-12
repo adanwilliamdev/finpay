@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
@@ -53,15 +54,29 @@ final class SameSiteCsrfTokenRepository implements CsrfTokenRepository {
             this.secure = secure;
         }
 
+        /**
+         * Re-emits the XSRF cookie as a {@code Set-Cookie} header built by {@link ResponseCookie}.
+         * Setting {@code SameSite} as a servlet-cookie attribute is not reliable: the container (or
+         * MockMvc's response) may drop it and write only {@code Path=/}. A header is written verbatim.
+         */
         @Override
         public void addCookie(Cookie cookie) {
-            if (XSRF_COOKIE.equals(cookie.getName())) {
-                if (secure) {
-                    cookie.setSecure(true);
-                }
-                cookie.setAttribute("SameSite", "Strict");
+            if (!XSRF_COOKIE.equals(cookie.getName())) {
+                super.addCookie(cookie);
+                return;
             }
-            super.addCookie(cookie);
+            ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(cookie.getName(), cookie.getValue())
+                    .path(cookie.getPath() != null ? cookie.getPath() : "/")
+                    .httpOnly(cookie.isHttpOnly())
+                    .secure(secure || cookie.getSecure())
+                    .sameSite("Strict");
+            if (cookie.getMaxAge() >= 0) {
+                builder.maxAge(cookie.getMaxAge());
+            }
+            if (cookie.getDomain() != null) {
+                builder.domain(cookie.getDomain());
+            }
+            super.addHeader(HttpHeaders.SET_COOKIE, builder.build().toString());
         }
 
         @Override
