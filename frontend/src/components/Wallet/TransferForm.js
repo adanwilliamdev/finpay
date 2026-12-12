@@ -23,6 +23,7 @@ import CurrencyInput from 'react-currency-input-field';
 import { toast } from 'react-toastify';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import { createIdempotencyKeyTracker } from '../../utils/idempotency';
+import './currency-input.css';
 
 const schema = yup.object({
   destinationWalletId: yup.string().required('Destination wallet number is required'),
