@@ -99,8 +99,10 @@ class TransactionHistoryFilterTest extends AbstractPostgresIntegrationTest {
         assertThat(history(alice, new TransactionFilter(TransactionType.DEPOSIT, null, null, null, null))
                 .getContent()).extracting(TransactionResponse::getDescription).containsExactly("salary december");
 
+        // The ledger prefixes the reason to the original description of a rejected attempt.
         assertThat(history(alice, new TransactionFilter(null, TransactionStatus.FAILED, null, null, null))
-                .getContent()).extracting(TransactionResponse::getDescription).containsExactly("too much");
+                .getContent()).extracting(TransactionResponse::getDescription)
+                .singleElement().asString().contains("Insufficient balance").endsWith("too much");
 
         // Case-insensitive "contains" on the description...
         assertThat(history(alice, new TransactionFilter(null, null, null, null, "COFFEE"))
