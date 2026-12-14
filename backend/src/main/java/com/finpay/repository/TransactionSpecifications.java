@@ -33,7 +33,7 @@ public final class TransactionSpecifications {
     }
 
     public static Specification<Transaction> matching(TransactionFilter filter) {
-        Specification<Transaction> spec = Specification.where(null);
+        Specification<Transaction> spec = (root, query, cb) -> cb.conjunction();
         if (filter.type() != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("type"), filter.type()));
         }
