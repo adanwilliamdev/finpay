@@ -62,10 +62,13 @@ export const transactionService = {
     return response.data;
   },
 
-  getTransactions: async (walletId, page = 0, size = 20) => {
-    const response = await api.get(`/transactions/wallet/${walletId}`, {
-      params: { page, size }
+  // filters: { type, status, from, to, search } - all optional; empty values are not sent.
+  getTransactions: async (walletId, page = 0, size = 20, filters = {}) => {
+    const params = { page, size };
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') params[key] = value;
     });
+    const response = await api.get(`/transactions/wallet/${walletId}`, { params });
     return response.data;
   },
 

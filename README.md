@@ -458,7 +458,7 @@ Os tokens **não vêm no corpo** das respostas: só nos cookies `finpay_at` (acc
 | `POST` | `/api/transactions/deposit` | Realizar depósito (aceita `Idempotency-Key`) |
 | `POST` | `/api/transactions/withdraw` | Realizar saque (aceita `Idempotency-Key`) |
 | `POST` | `/api/transactions/transfer` | Realizar transferência (aceita `Idempotency-Key`) |
-| `GET` | `/api/transactions/wallet/{walletId}` | Listar transações |
+| `GET` | `/api/transactions/wallet/{walletId}` | Listar transações (mais recentes primeiro). Filtros opcionais: `type`, `status`, `from` (inclusivo) e `to` (exclusivo) em ISO-8601, `search` (contém, no ID e na descrição); mais `page` e `size` (máx. 100) |
 | `GET` | `/api/transactions/wallet/{walletId}/balance` | Consultar saldo e indicadores |
 | `POST` | `/api/transactions/{id}/reverse` | Reverter transação |
 
@@ -488,6 +488,7 @@ Os **testes de integração usam PostgreSQL real via Testcontainers**, então pr
 | `TokenBlacklistTest` | Revogação gravada no PostgreSQL: vale para uma instância nova (sobrevive a reinício), revogar duas vezes não falha, expirados são removidos |
 | `LoginAttemptServiceTest` / `LoginLockoutApiTest` | Bloqueio da conta após N senhas erradas, tempo dobrando até o teto, decaimento das falhas antigas, sucesso zera o contador, uma conta bloqueada não afeta outra (HTTP 429 + `Retry-After`) |
 | `TransactionRateLimitFilterTest` | Limite por usuário nos endpoints financeiros (compartilhado entre eles), leituras e requisições anônimas não são afetadas |
+| `TransactionHistoryFilterTest` | Filtros do histórico no PostgreSQL real: tipo, status, período (`from` inclusivo, `to` exclusivo), busca textual com `%`/`_` literais, ordem fixa e o destinatário nunca vendo tentativas `FAILED` |
 | `DepositAuthorizationTest` | Com a configuração padrão, usuário comum não deposita; ADMIN deposita em qualquer carteira |
 | `DemoDataSeederTest` | Senhas padrão só no profile `dev`; nos demais, senha aleatória que atende à política de senha; senha configurada sempre vence |
 | `IdempotencyServiceTest` | Normalização da chave e hash do corpo da requisição |
@@ -593,3 +594,4 @@ Este projeto está licenciado sob a **MIT License**.
 - **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
 - **Dependabot** semanal (Maven/npm) e mensal (Docker/Compose/Actions), e job de build das imagens Docker no CI.
 - **Análise no CI:** Trivy (dependências, segredos e imagens), **CodeQL** (Java e JavaScript, workflow `codeql.yml`; desative o "default setup" do CodeQL nas configurações do repositório, senão o GitHub recusa os resultados), `npm audit` das dependências de produção e **SBOM CycloneDX** do código e das duas imagens, publicado como artefato do build.
+- [x] Histórico de transações com filtros no servidor (tipo, status, período, busca), sinal +/- conforme o lado da carteira e botão de reversão na interface.

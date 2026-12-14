@@ -1,10 +1,13 @@
 package com.finpay.controller;
 
 import com.finpay.dto.request.DepositRequest;
+import com.finpay.dto.request.TransactionFilter;
 import com.finpay.dto.request.TransferRequest;
 import com.finpay.dto.request.WithdrawRequest;
 import com.finpay.dto.response.BalanceResponse;
 import com.finpay.dto.response.TransactionResponse;
+import com.finpay.entity.Transaction.TransactionStatus;
+import com.finpay.entity.Transaction.TransactionType;
 import com.finpay.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -12,8 +15,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.Instant;
 
 @RestController
 @RequestMapping("/transactions")
@@ -51,11 +57,22 @@ public class TransactionController {
         return ResponseEntity.ok(transactionService.transfer(request, idempotencyKey, httpRequest));
     }
 
+    /**
+     * History of a wallet, newest first. Optional filters: {@code type}, {@code status},
+     * {@code from} (inclusive) / {@code to} (exclusive) as ISO-8601 instants, and {@code search}
+     * (contains, on transaction id and description). The sort order is fixed.
+     */
     @GetMapping("/wallet/{walletId}")
     public ResponseEntity<Page<TransactionResponse>> getTransactionsByWallet(
             @PathVariable String walletId,
+            @RequestParam(required = false) TransactionType type,
+            @RequestParam(required = false) TransactionStatus status,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) String search,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(transactionService.getTransactionsByWallet(walletId, pageable));
+        TransactionFilter filter = new TransactionFilter(type, status, from, to, search);
+        return ResponseEntity.ok(transactionService.getTransactionsByWallet(walletId, filter, pageable));
     }
 
     @GetMapping("/wallet/{walletId}/balance")

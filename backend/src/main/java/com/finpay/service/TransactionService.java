@@ -1,6 +1,7 @@
 package com.finpay.service;
 
 import com.finpay.dto.request.DepositRequest;
+import com.finpay.dto.request.TransactionFilter;
 import com.finpay.dto.request.TransferRequest;
 import com.finpay.dto.request.WithdrawRequest;
 import com.finpay.dto.response.BalanceResponse;
@@ -15,6 +16,7 @@ import com.finpay.exception.ReversalNotAllowedException;
 import com.finpay.exception.TransactionNotFoundException;
 import com.finpay.exception.WalletNotFoundException;
 import com.finpay.repository.TransactionRepository;
+import com.finpay.repository.TransactionSpecifications;
 import com.finpay.repository.WalletRepository;
 import com.finpay.security.SecurityUtil;
 import com.finpay.util.RequestUtil;
@@ -26,6 +28,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -408,12 +411,22 @@ public class TransactionService {
     // ------------------------------------------------------------------------------------
 
     @Transactional(readOnly = true)
-    public Page<TransactionResponse> getTransactionsByWallet(String walletId, Pageable pageable) {
+    public Page<TransactionResponse> getTransactionsByWallet(String walletId, TransactionFilter filter,
+                                                             Pageable pageable) {
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found: " + walletId));
         SecurityUtil.checkOwnerOrAdmin(ownerId(wallet));
 
-        return transactionRepository.findByWalletId(walletId, pageable)
+        // The order is fixed (newest first, id as tie-breaker) and never taken from the client:
+        // a free "sort" parameter would let callers order by any column, including unindexed ones.
+        Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+
+        TransactionFilter effective = filter != null ? filter : TransactionFilter.none();
+        return transactionRepository.findAll(
+                        TransactionSpecifications.visibleInHistoryOf(walletId)
+                                .and(TransactionSpecifications.matching(effective)),
+                        ordered)
                 .map(this::convertToResponse);
     }
 

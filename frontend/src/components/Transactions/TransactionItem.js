@@ -1,226 +1,76 @@
-// frontend/src/components/Transactions/TransactionList.js - VERSÃO ATUALIZADA
-import React, { useState, useEffect } from 'react';
-import { useWallet } from '../../hooks/useWallet';
-import { transactionService } from '../../services/auth';
-import {
-  Paper,
-  Typography,
-  Box,
-  TablePagination,
-  Chip,
-  IconButton,
-  CircularProgress,
-  TextField,
-  InputAdornment,
-  Select,
-  MenuItem,
-  FormControl,
-  InputLabel,
-  Grid,
-  ToggleButton,
-  ToggleButtonGroup,
-} from '@mui/material';
-import {
-  Search,
-  Refresh,
-  ViewList,
-  ViewModule,
-} from '@mui/icons-material';
-import TransactionItem from './TransactionItem';
-import { toast } from 'react-toastify';
+import React from 'react';
+import { TableRow, TableCell, Typography, Box, Chip, Button } from '@mui/material';
+import { ArrowUpward, ArrowDownward, SwapHoriz } from '@mui/icons-material';
+import { formatCurrency } from '../../utils/currencyFormatter';
+import { getDirection, signedPrefix, canOfferReversal } from '../../utils/transactions';
 
-const TransactionList = () => {
-  const { wallet, refreshBalance } = useWallet();
-  const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [total, setTotal] = useState(0);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState('ALL');
-  const [viewMode, setViewMode] = useState('list');
+const STATUS_COLORS = {
+  COMPLETED: 'success',
+  PENDING: 'warning',
+  FAILED: 'error',
+  REVERSED: 'info',
+};
 
-  useEffect(() => {
-    if (wallet?.id) {
-      loadTransactions();
-    }
-  }, [wallet, page, rowsPerPage, filterType]);
+const DIRECTION_STYLE = {
+  in: { color: 'success.main', Icon: ArrowDownward },
+  out: { color: 'error.main', Icon: ArrowUpward },
+  neutral: { color: 'text.primary', Icon: SwapHoriz },
+};
 
-  const loadTransactions = async () => {
-    try {
-      setLoading(true);
-      const data = await transactionService.getTransactions(
-        wallet.id,
-        page,
-        rowsPerPage
-      );
-      setTransactions(data.content || []);
-      setTotal(data.totalElements || 0);
-    } catch (error) {
-      console.error('Error loading transactions:', error);
-      toast.error('Failed to load transactions');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleChangePage = (event, newPage) => {
-    setPage(newPage);
-  };
-
-  const handleChangeRowsPerPage = (event) => {
-    setRowsPerPage(parseInt(event.target.value, 10));
-    setPage(0);
-  };
-
-  const handleViewModeChange = (event, newMode) => {
-    if (newMode !== null) {
-      setViewMode(newMode);
-    }
-  };
-
-  const handleReverseTransaction = async (transactionId) => {
-    try {
-      await transactionService.reverseTransaction(transactionId);
-      toast.success('Transaction reversed successfully!');
-      await loadTransactions();
-      await refreshBalance();
-    } catch (error) {
-      console.error('Error reversing transaction:', error);
-      toast.error(error.response?.data?.message || 'Failed to reverse transaction');
-    }
-  };
-
-  const filteredTransactions = transactions.filter(transaction => {
-    if (filterType !== 'ALL' && transaction.type !== filterType) {
-      return false;
-    }
-    if (searchTerm) {
-      const search = searchTerm.toLowerCase();
-      return (
-        transaction.transactionId.toLowerCase().includes(search) ||
-        transaction.description?.toLowerCase().includes(search)
-      );
-    }
-    return true;
-  });
-
-  if (loading) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    );
-  }
+// One row of the history table. `direction` is relative to the signed-in user's wallet, so a
+// received transfer shows "+" in green and a sent one "-" in red.
+const TransactionItem = ({ transaction, walletId, role, onReverse, reversing = false }) => {
+  const direction = getDirection(transaction, walletId);
+  const { color, Icon } = DIRECTION_STYLE[direction];
+  const failed = transaction.status === 'FAILED';
 
   return (
-    <Box>
-      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
-        <Typography variant="h4">
-          Transaction History
+    <TableRow hover>
+      <TableCell>
+        <Typography variant="caption" sx={{ fontWeight: 'medium' }}>
+          {transaction.transactionId}
         </Typography>
-        <Box display="flex" gap={1}>
-          <ToggleButtonGroup
-            value={viewMode}
-            exclusive
-            onChange={handleViewModeChange}
+      </TableCell>
+      <TableCell>
+        <Box display="flex" alignItems="center" gap={1}>
+          <Icon fontSize="small" sx={{ color }} />
+          <Typography variant="body2">{transaction.type}</Typography>
+        </Box>
+      </TableCell>
+      <TableCell>
+        <Typography
+          variant="body2"
+          sx={{ color: failed ? 'text.disabled' : color, fontWeight: 'medium' }}
+        >
+          {failed ? '' : signedPrefix(direction)}
+          {formatCurrency(transaction.amount)}
+        </Typography>
+      </TableCell>
+      <TableCell>
+        <Chip label={transaction.status} color={STATUS_COLORS[transaction.status] || 'default'} size="small" />
+      </TableCell>
+      <TableCell>
+        <Typography variant="body2" noWrap sx={{ maxWidth: 200 }}>
+          {transaction.description || '-'}
+        </Typography>
+      </TableCell>
+      <TableCell>
+        <Typography variant="body2">{new Date(transaction.createdAt).toLocaleString()}</Typography>
+      </TableCell>
+      <TableCell align="right">
+        {onReverse && canOfferReversal(transaction, walletId, role) && (
+          <Button
             size="small"
+            color="warning"
+            disabled={reversing}
+            onClick={() => onReverse(transaction)}
           >
-            <ToggleButton value="list">
-              <ViewList />
-            </ToggleButton>
-            <ToggleButton value="grid">
-              <ViewModule />
-            </ToggleButton>
-          </ToggleButtonGroup>
-          <IconButton onClick={loadTransactions}>
-            <Refresh />
-          </IconButton>
-        </Box>
-      </Box>
-
-      <Paper sx={{ p: 2, mb: 3 }}>
-        <Grid container spacing={2} alignItems="center">
-          <Grid item xs={12} sm={6}>
-            <TextField
-              fullWidth
-              placeholder="Search transactions..."
-              size="small"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <Search />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </Grid>
-          <Grid item xs={12} sm={6}>
-            <FormControl fullWidth size="small">
-              <InputLabel>Type</InputLabel>
-              <Select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                label="Type"
-              >
-                <MenuItem value="ALL">All Types</MenuItem>
-                <MenuItem value="DEPOSIT">Deposits</MenuItem>
-                <MenuItem value="WITHDRAWAL">Withdrawals</MenuItem>
-                <MenuItem value="TRANSFER">Transfers</MenuItem>
-                <MenuItem value="REVERSAL">Reversals</MenuItem>
-              </Select>
-            </FormControl>
-          </Grid>
-        </Grid>
-      </Paper>
-
-      {filteredTransactions.length === 0 ? (
-        <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <Typography color="textSecondary">
-            No transactions found
-          </Typography>
-        </Paper>
-      ) : (
-        <Box>
-          {viewMode === 'list' ? (
-            <Box>
-              {filteredTransactions.map((transaction) => (
-                <TransactionItem
-                  key={transaction.id}
-                  transaction={transaction}
-                  onReverse={handleReverseTransaction}
-                />
-              ))}
-            </Box>
-          ) : (
-            <Grid container spacing={2}>
-              {filteredTransactions.map((transaction) => (
-                <Grid item xs={12} sm={6} md={4} key={transaction.id}>
-                  <TransactionItem
-                    transaction={transaction}
-                    onReverse={handleReverseTransaction}
-                  />
-                </Grid>
-              ))}
-            </Grid>
-          )}
-        </Box>
-      )}
-
-      <TablePagination
-        rowsPerPageOptions={[5, 10, 25, 50]}
-        component="div"
-        count={total}
-        rowsPerPage={rowsPerPage}
-        page={page}
-        onPageChange={handleChangePage}
-        onRowsPerPageChange={handleChangeRowsPerPage}
-        labelRowsPerPage="Transactions per page:"
-      />
-    </Box>
+            Reverse
+          </Button>
+        )}
+      </TableCell>
+    </TableRow>
   );
 };
 
-export default TransactionList;
+export default TransactionItem;
