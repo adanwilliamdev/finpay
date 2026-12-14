@@ -1,0 +1,36 @@
+// Money flows source -> destination; a null side is "outside the system" (deposit has no source,
+// withdrawal has no destination). So the direction relative to a wallet only depends on which
+// side the wallet is on, whatever the transaction type (this also covers REVERSAL).
+export const getDirection = (transaction, walletId) => {
+  if (!transaction || !walletId) return 'neutral';
+  const isSource = transaction.sourceWalletId === walletId;
+  const isDestination = transaction.destinationWalletId === walletId;
+  if (isDestination && !isSource) return 'in';
+  if (isSource && !isDestination) return 'out';
+  return 'neutral';
+};
+
+export const signedPrefix = (direction) =>
+  direction === 'in' ? '+' : direction === 'out' ? '-' : '';
+
+// Only a hint to show the button: the server is the authority (role, 30-minute window, balances).
+export const canOfferReversal = (transaction, walletId, role) => {
+  if (!transaction || transaction.status !== 'COMPLETED') return false;
+  if (!['DEPOSIT', 'TRANSFER', 'WITHDRAWAL'].includes(transaction.type)) return false;
+  if (role === 'ADMIN') return true;
+  return transaction.type !== 'DEPOSIT' && transaction.sourceWalletId === walletId;
+};
+
+// Local calendar day -> ISO instant. `to` is exclusive on the server, so an end date covers
+// the whole day by sending the start of the next one.
+export const startOfDayIso = (yyyyMmDd) => {
+  if (!yyyyMmDd) return undefined;
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  return new Date(y, m - 1, d).toISOString();
+};
+
+export const endOfDayExclusiveIso = (yyyyMmDd) => {
+  if (!yyyyMmDd) return undefined;
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  return new Date(y, m - 1, d + 1).toISOString();
+};
