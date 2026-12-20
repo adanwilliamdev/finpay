@@ -15,6 +15,16 @@
 		-Server
 	}
 
+	# Operational endpoints (Prometheus metrics, ...) are for the compose network only. Only
+	# /api/actuator/health stays reachable through the proxy.
+	@internal {
+		path /api/actuator/*
+		not path /api/actuator/health /api/actuator/health/*
+	}
+	handle @internal {
+		respond 404
+	}
+
 	handle /api/* {
 		reverse_proxy backend:8080
 	}
