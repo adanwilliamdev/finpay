@@ -6,8 +6,10 @@ import com.finpay.dto.response.AuthResponse;
 import com.finpay.entity.Currency;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
+import com.finpay.exception.AccountTemporarilyLockedException;
 import com.finpay.exception.InvalidRefreshTokenException;
 import com.finpay.exception.UserNotFoundException;
+import com.finpay.observability.FinpayMetrics;
 import com.finpay.repository.UserRepository;
 import com.finpay.repository.WalletRepository;
 import com.finpay.security.JwtTokenProvider;
@@ -20,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,6 +47,7 @@ public class AuthService {
     private final TokenBlacklist tokenBlacklist;
     private final LoginAttemptService loginAttemptService;
     private final RefreshTokenService refreshTokenService;
+    private final FinpayMetrics metrics;
 
     /**
      * What a successful sign-in produces: the public user data for the response body and the two
@@ -101,7 +105,12 @@ public class AuthService {
         log.info("Login attempt for user: {}", request.getEmail());
 
         // Refused before the password is checked while the account is serving a lockout.
-        loginAttemptService.assertNotLocked(request.getEmail());
+        try {
+            loginAttemptService.assertNotLocked(request.getEmail());
+        } catch (AccountTemporarilyLockedException ex) {
+            metrics.loginAttempt("locked_out");
+            throw ex;
+        }
 
         Authentication authentication;
         try {
@@ -110,7 +119,12 @@ public class AuthService {
             );
         } catch (BadCredentialsException ex) {
             // Only wrong passwords count (disabled/locked accounts throw other exceptions).
+            metrics.loginAttempt("bad_credentials");
             loginAttemptService.recordFailure(request.getEmail());
+            throw ex;
+        } catch (AuthenticationException ex) {
+            // Disabled, locked or expired account.
+            metrics.loginAttempt("rejected");
             throw ex;
         }
         loginAttemptService.recordSuccess(request.getEmail());
@@ -121,13 +135,16 @@ public class AuthService {
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         if (!user.isEnabled()) {
+            metrics.loginAttempt("rejected");
             throw new IllegalArgumentException("User account is disabled");
         }
 
         if (!user.isAccountNonLocked()) {
+            metrics.loginAttempt("rejected");
             throw new IllegalArgumentException("User account is locked");
         }
 
+        metrics.loginAttempt("success");
         return newSession(user);
     }
 
