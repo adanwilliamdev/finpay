@@ -9,6 +9,7 @@ import com.finpay.entity.Transaction.TransactionType;
 import com.finpay.exception.IdempotencyConflictException;
 import com.finpay.exception.InsufficientBalanceException;
 import com.finpay.exception.ReversalNotAllowedException;
+import com.finpay.repository.AuditLogRepository;
 import com.finpay.repository.TransactionRepository;
 import com.finpay.repository.UserRepository;
 import com.finpay.repository.WalletRepository;
@@ -46,6 +47,8 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
     private TransactionService transactionService;
     @Autowired
     private TransactionRepository transactionRepository;
+    @Autowired
+    private AuditLogRepository auditLogRepository;
     @Autowired
     private UserRepository userRepository;
     @Autowired
@@ -103,11 +106,15 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
         assertThat(fixtures.balanceOf(source)).isEqualByComparingTo("0.00");
         assertThat(fixtures.balanceOf(target)).isEqualByComparingTo("100.00");
 
-        // The rejected attempts are recorded in the ledger as FAILED, without moving money.
+        // Only the transfers that happened are in the ledger; the 5 rejected attempts left no
+        // ledger row (nothing moved) and are in the audit trail instead.
         List<com.finpay.entity.Transaction> history = transactionRepository
                 .findByWalletId(source.wallet().getId(), PageRequest.of(0, 100)).getContent();
-        assertThat(history).filteredOn(t -> t.getStatus() == TransactionStatus.COMPLETED).hasSize(10);
-        assertThat(history).filteredOn(t -> t.getStatus() == TransactionStatus.FAILED).hasSize(5);
+        assertThat(history).hasSize(10);
+        assertThat(history).allMatch(t -> t.getStatus() == TransactionStatus.COMPLETED);
+        assertThat(auditLogRepository.findByUserIdAndAction(source.user().getId(), "TRANSFER_FAILED"))
+                .hasSize(5)
+                .allSatisfy(entry -> assertThat(entry.getNewValue()).contains("reason=Insufficient balance"));
     }
 
     // ------------------------------------------------------------------------------------
@@ -274,7 +281,7 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void withdrawalBeyondBalanceIsRejectedAndRecordedAsFailed() throws Exception {
+    void withdrawalBeyondBalanceIsRejectedAndOnlyAudited() throws Exception {
         Account a = fixtures.createAccount("20.00");
 
         assertThatThrownBy(() -> fixtures.callAs(a.user(),
@@ -282,12 +289,15 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
                 .isInstanceOf(InsufficientBalanceException.class);
 
         assertThat(fixtures.balanceOf(a)).isEqualByComparingTo("20.00");
-        List<com.finpay.entity.Transaction> history = transactionRepository
-                .findByWalletId(a.wallet().getId(), PageRequest.of(0, 10)).getContent();
-        assertThat(history).singleElement().satisfies(t -> {
-            assertThat(t.getType()).isEqualTo(TransactionType.WITHDRAWAL);
-            assertThat(t.getStatus()).isEqualTo(TransactionStatus.FAILED);
-        });
+        // No ledger row for a rejection...
+        assertThat(transactionRepository.findByWalletId(a.wallet().getId(), PageRequest.of(0, 10)).getContent())
+                .isEmpty();
+        // ...but the attempt is on the audit trail, with the wallet, the amount and the reason.
+        assertThat(auditLogRepository.findByUserIdAndAction(a.user().getId(), "WITHDRAWAL_FAILED"))
+                .singleElement().satisfies(entry -> {
+                    assertThat(entry.getEntityId()).isEqualTo(a.wallet().getId());
+                    assertThat(entry.getNewValue()).contains("amount=20.01").contains("reason=Insufficient balance");
+                });
     }
 
     @Test
