@@ -46,6 +46,10 @@ public class AuditLog {
     @Column(nullable = false)
     private String userAgent;
 
+    /** ID of the HTTP request that produced this entry (X-Correlation-ID); null for jobs. Matches the log lines. */
+    @Column(length = 64, updatable = false)
+    private String correlationId;
+
     @CreatedDate
     @Column(updatable = false)
     private Instant createdAt;
