@@ -1,10 +1,14 @@
 # Build output
 backend/target/
 frontend/build/
+frontend/dist/
+frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
 frontend/node_modules/
 
 # Secrets (copy .env.example to .env). Only the repository root .env is ignored:
-# frontend/.env holds non-secret REACT_APP_* settings the build needs.
+# frontend/.env holds non-secret VITE_* settings the build needs.
 /.env
 
 # IDEs / OS
