@@ -44,9 +44,10 @@ public class Transaction {
     @Column(length = 500)
     private String description;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 3)
+    @Enumerated(EnumType.STRING)
     @Builder.Default
-    private String currency = "BRL";
+    private Currency currency = Currency.BRL;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "source_wallet_id")
