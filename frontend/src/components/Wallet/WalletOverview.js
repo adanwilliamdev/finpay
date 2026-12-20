@@ -5,8 +5,6 @@ import {
   Paper,
   Typography,
   Box,
-  Card,
-  CardContent,
   Chip,
   Divider,
   CircularProgress,
@@ -14,8 +12,6 @@ import {
 } from '@mui/material';
 import {
   AccountBalanceWallet,
-  QrCode,
-  ContentCopy,
   History,
 } from '@mui/icons-material';
 import { formatCurrency } from '../../utils/currencyFormatter';
