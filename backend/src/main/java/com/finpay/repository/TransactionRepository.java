@@ -29,9 +29,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
     Optional<Transaction> findByIdWithLock(@Param("id") String id);
 
     /**
-     * History of a wallet. FAILED attempts are only visible to the wallet that initiated
-     * them (the source side): the recipient of a transfer that never happened must not see
-     * it, nor the reason it was rejected.
+     * History of a wallet. New rejections are no longer written to the ledger (they go to the
+     * audit trail), but FAILED rows recorded by earlier versions still exist: they are only
+     * visible to the wallet that initiated them (the source side), because the recipient of a
+     * transfer that never happened must not see it, nor the reason it was rejected.
      * (source, created_at) and (destination, created_at) are covered by V6 / V8.
      */
     @Query("SELECT t FROM Transaction t WHERE t.sourceWallet.id = :walletId " +
