@@ -156,6 +156,11 @@ class ObservabilityApiTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void prometheusServesTheBusinessMetricsWithoutAuthentication() throws Exception {
+        // http_server_requests_seconds is only registered once a request has COMPLETED; the scrape below
+        // is still in flight while it is rendered. Without an earlier request this test passes or fails
+        // depending on which test class method happens to run first, so complete one scrape first.
+        mockMvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
+
         MvcResult result = mockMvc.perform(get("/actuator/prometheus")).andExpect(status().isOk()).andReturn();
 
         String body = result.getResponse().getContentAsString();

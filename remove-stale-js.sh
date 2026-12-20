@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Run from the repository root. Removes the stale CRA-era .js files that sit next to their .jsx/.ts/.tsx replacements.
+set -e
+cd "$(dirname "$0")"
+rm -f frontend/src/components/Auth/Login.js
+rm -f frontend/src/components/Auth/Register.js
+rm -f frontend/src/components/Auth/Login.test.js
+rm -f frontend/src/components/Dashboard/BalanceCard.js
+rm -f frontend/src/components/Dashboard/TransactionChart.js
+rm -f frontend/src/components/Dashboard/Dashboard.js
+rm -f frontend/src/components/Common/LoadingSpinner.js
+rm -f frontend/src/components/Common/Navbar.js
+rm -f frontend/src/components/Common/ProtectedRoute.js
+rm -f frontend/src/components/Common/AlertMessage.js
+rm -f frontend/src/components/Transactions/TransactionItem.js
+rm -f frontend/src/components/Transactions/TransactionList.test.js
+rm -f frontend/src/components/Transactions/TransactionList.js
+rm -f frontend/src/components/Wallet/TransferForm.js
+rm -f frontend/src/components/Wallet/WalletOverview.js
+rm -f frontend/src/hooks/useAuth.js
+rm -f frontend/src/hooks/useWallet.js
+rm -f frontend/src/services/api.js
+rm -f frontend/src/services/api.test.js
+rm -f frontend/src/services/auth.js
+rm -f frontend/src/services/axiosConfig.js
+rm -f frontend/src/setupTests.js
+rm -f frontend/src/App.js
+rm -f frontend/src/index.js
+rm -f frontend/src/utils/currencyFormatter.js
+rm -f frontend/src/utils/transactions.js
+rm -f frontend/src/utils/jwt.js
+rm -f frontend/src/utils/validators.test.js
+rm -f frontend/src/utils/idempotency.test.js
+rm -f frontend/src/utils/transactions.test.js
+rm -f frontend/src/utils/jwt.test.js
+rm -f frontend/src/utils/idempotency.js
+rm -f frontend/src/utils/validators.js
+rm -f frontend/src/context/AuthContext.js
+rm -f frontend/src/context/AuthContext.test.js
