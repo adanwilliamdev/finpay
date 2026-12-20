@@ -1,5 +1,6 @@
 package com.finpay.support;
 
+import com.finpay.entity.Currency;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
 import com.finpay.repository.UserRepository;
@@ -46,7 +47,7 @@ public class TestFixtures {
         Wallet wallet = walletRepository.save(Wallet.builder()
                 .walletNumber("WT" + suffix.substring(0, 8).toUpperCase())
                 .balance(initialBalance)
-                .currency("BRL")
+                .currency(Currency.BRL)
                 .status(Wallet.WalletStatus.ACTIVE)
                 .user(user)
                 .build());
