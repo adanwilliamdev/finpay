@@ -26,8 +26,8 @@ import java.time.Instant;
  * addresses must not escape the limit.
  * <p>
  * Without it a script could submit thousands of requests that the business rules reject
- * (insufficient balance, ...), and every rejection is persisted as a FAILED ledger row, so the
- * ledger would grow without bound.
+ * (insufficient balance, ...), and every rejection is persisted as an audit entry, so the
+ * audit trail would grow without bound.
  * <p>
  * Runs in the Spring Security chain AFTER the JWT filter (it needs the authenticated principal);
  * unauthenticated requests pass straight through and are answered 401 by the security layer.
