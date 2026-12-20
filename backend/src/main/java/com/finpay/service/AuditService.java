@@ -1,6 +1,7 @@
 package com.finpay.service;
 
 import com.finpay.entity.AuditLog;
+import com.finpay.observability.CorrelationId;
 import com.finpay.repository.AuditLogRepository;
 import com.finpay.security.SecurityUtil;
 import com.finpay.util.RequestUtil;
@@ -47,6 +48,7 @@ public class AuditService {
                 .newValue(newValue != null ? newValue : details)
                 .ipAddress(RequestUtil.getClientIp(request))
                 .userAgent(RequestUtil.getUserAgent(request))
+                .correlationId(CorrelationId.current())
                 .build();
 
         auditLogRepository.save(auditLog);
