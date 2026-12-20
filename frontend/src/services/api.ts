@@ -22,6 +22,40 @@ const api = axios.create({
 const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
 const isAuthEndpoint = (url = ''): boolean => AUTH_ENDPOINTS.some((endpoint) => url.includes(endpoint));
 
+// CSRF cookie guard. axios only sends X-XSRF-TOKEN when the XSRF-TOKEN cookie is readable at the
+// moment of the call. If it is not (never received, dropped by the browser, cleared since), the
+// write goes out without the header and the backend answers 403. Every backend response carries a
+// fresh XSRF-TOKEN cookie, so before an unsafe request that would otherwise have none, one cheap
+// public GET fetches it. Login/register/refresh/logout are exempt from CSRF and skip this.
+const SAFE_METHODS = ['get', 'head', 'options'];
+const XSRF_COOKIE = 'XSRF-TOKEN';
+
+const hasXsrfCookie = (): boolean =>
+  typeof document !== 'undefined' &&
+  document.cookie.split(';').some((cookie) => cookie.trim().startsWith(`${XSRF_COOKIE}=`));
+
+// Concurrent writes share one priming request.
+let csrfPriming: Promise<unknown> | null = null;
+const primeXsrfCookie = (): Promise<unknown> => {
+  if (!csrfPriming) {
+    csrfPriming = api
+      .get('/actuator/health', { validateStatus: () => true })
+      .catch(() => undefined) // if this fails the write goes ahead and the server decides
+      .finally(() => {
+        csrfPriming = null;
+      });
+  }
+  return csrfPriming;
+};
+
+api.interceptors.request.use(async (config) => {
+  const method = (config.method || 'get').toLowerCase();
+  if (!SAFE_METHODS.includes(method) && !isAuthEndpoint(config.url) && !hasXsrfCookie()) {
+    await primeXsrfCookie();
+  }
+  return config;
+});
+
 // Lets the app (AuthProvider) react when the session is really over, without a full page reload.
 type SessionExpiredHandler = (() => void) | null;
 let sessionExpiredHandler: SessionExpiredHandler = null;
