@@ -9,11 +9,12 @@ import com.finpay.repository.WalletRepository;
 import com.finpay.security.SecurityUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -45,11 +46,16 @@ public class WalletService {
         return convertToResponse(wallet);
     }
 
+    /**
+     * One page of wallets, newest first. The page size is capped by
+     * {@code spring.data.web.pageable.max-page-size}; the sort order is fixed and never taken from
+     * the client (a free "sort" parameter could order by any column, indexed or not).
+     */
     @Transactional(readOnly = true)
-    public List<WalletResponse> getAllWallets() {
-        return walletRepository.findAll().stream()
-                .map(this::convertToResponse)
-                .collect(Collectors.toList());
+    public Page<WalletResponse> getAllWallets(Pageable pageable) {
+        Pageable ordered = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        return walletRepository.findAllBy(ordered).map(this::convertToResponse);
     }
 
     @Transactional
@@ -58,15 +64,13 @@ public class WalletService {
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found: " + walletId));
 
-        if (wallet.getStatus() == Wallet.WalletStatus.BLOCKED) {
-            throw new IllegalStateException("Wallet is already blocked");
-        }
-
-        wallet.setStatus(Wallet.WalletStatus.BLOCKED);
+        // The transition rules live in the entity (CLOSED is terminal).
+        Wallet.WalletStatus previous = wallet.getStatus();
+        wallet.block();
         wallet = walletRepository.save(wallet);
 
         auditService.logAction("BLOCK_WALLET", "Wallet", walletId,
-                "ACTIVE", "BLOCKED", "Wallet blocked");
+                previous.name(), wallet.getStatus().name(), "Wallet blocked");
 
         return convertToResponse(wallet);
     }
@@ -77,15 +81,12 @@ public class WalletService {
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found: " + walletId));
 
-        if (wallet.getStatus() == Wallet.WalletStatus.ACTIVE) {
-            throw new IllegalStateException("Wallet is already active");
-        }
-
-        wallet.setStatus(Wallet.WalletStatus.ACTIVE);
+        Wallet.WalletStatus previous = wallet.getStatus();
+        wallet.activate();
         wallet = walletRepository.save(wallet);
 
         auditService.logAction("ACTIVATE_WALLET", "Wallet", walletId,
-                "BLOCKED", "ACTIVE", "Wallet activated");
+                previous.name(), wallet.getStatus().name(), "Wallet activated");
 
         return convertToResponse(wallet);
     }
@@ -96,7 +97,7 @@ public class WalletService {
                 .id(wallet.getId())
                 .walletNumber(wallet.getWalletNumber())
                 .balance(wallet.getBalance())
-                .currency(wallet.getCurrency())
+                .currency(wallet.getCurrency().name())
                 .status(wallet.getStatus().name())
                 .userId(user != null ? user.getId() : null)
                 .userFullName(user != null ? user.getFullName() : null)
