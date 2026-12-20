@@ -16,6 +16,9 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, String> {
 
     List<AuditLog> findByUserIdAndAction(String userId, String action);
 
+    /** Everything one request wrote to the trail; the ID is the one in its log lines and X-Correlation-ID. */
+    List<AuditLog> findByCorrelationIdOrderByCreatedAtAsc(String correlationId);
+
     @Query("SELECT a FROM AuditLog a WHERE a.createdAt BETWEEN :start AND :end")
     List<AuditLog> findByDateRange(@Param("start") Instant start, @Param("end") Instant end);
 }
