@@ -62,7 +62,13 @@ test('login -> transfer -> reverse, through cookies, CSRF and the real API', asy
   await expect(row).toContainText('Concluída');
 
   page.once('dialog', (dialog) => void dialog.accept()); // window.confirm
+  // Capture the API answer so a failure says WHY (status + body) instead of only "text not found".
+  const reverseResponse = page.waitForResponse(
+    (response) => /\/transactions\/[^/]+\/reverse$/.test(response.url()) && response.request().method() === 'POST'
+  );
   await row.getByRole('button', { name: 'Reverter' }).click();
+  const reversed = await reverseResponse;
+  expect(reversed.status(), `POST ${reversed.url()} -> ${await reversed.text()}`).toBe(200);
 
   await expect(row).toContainText('Revertida');
   await expect(row.getByRole('button', { name: 'Reverter' })).toHaveCount(0);
