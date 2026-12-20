@@ -1,7 +1,9 @@
 package com.finpay.service;
 
+import com.finpay.observability.CorrelationId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -90,11 +92,18 @@ public class ReconciliationService {
     @Scheduled(cron = "${finpay.reconciliation.cron:0 15 * * * *}")
     @Transactional
     public void runScheduled() {
-        if (!acquireClusterLock()) {
-            log.debug("Ledger reconciliation skipped: another instance is running it");
-            return;
+        // No HTTP request here, so the run gets its own correlation ID: its log lines and the
+        // RECONCILIATION_MISMATCH audit entries it writes can be matched.
+        MDC.put(CorrelationId.MDC_KEY, "job-reconciliation-" + CorrelationId.generate());
+        try {
+            if (!acquireClusterLock()) {
+                log.debug("Ledger reconciliation skipped: another instance is running it");
+                return;
+            }
+            report(findMismatches(maxReported));
+        } finally {
+            MDC.remove(CorrelationId.MDC_KEY);
         }
-        report(findMismatches(maxReported));
     }
 
     /** Wallets whose balance differs from the ledger, at most {@code limit} of them. */
