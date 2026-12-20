@@ -66,6 +66,7 @@ test('login -> transfer -> reverse, through cookies, CSRF and the real API', asy
   const reverseResponse = page.waitForResponse(
     (response) => /\/transactions\/[^/]+\/reverse$/.test(response.url()) && response.request().method() === 'POST'
   );
+  const cookieNamesBefore = (await page.context().cookies()).map((c) => `${c.name}(path=${c.path}, httpOnly=${c.httpOnly})`);
   await row.getByRole('button', { name: 'Reverter' }).click();
   const reversed = await reverseResponse;
   // Everything needed to tell a CSRF denial, an expired session and a server error apart without
@@ -75,6 +76,7 @@ test('login -> transfer -> reverse, through cookies, CSRF and the real API', asy
   const diagnostics = [
     `POST ${reversed.url()} -> ${reversed.status()} ${await reversed.text()}`,
     `X-XSRF-TOKEN sent: ${'x-xsrf-token' in sentHeaders}`,
+    `Cookies in the browser before the click: ${cookieNamesBefore.join(', ')}`,
     `X-Correlation-ID: ${reversed.headers()['x-correlation-id'] ?? '(none)'}`,
   ].join('\n');
   expect(reversed.status(), diagnostics).toBe(200);
