@@ -1,6 +1,9 @@
 package com.finpay.repository;
 
 import com.finpay.entity.Wallet;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -12,6 +15,13 @@ import java.util.Optional;
 
 @Repository
 public interface WalletRepository extends JpaRepository<Wallet, String> {
+
+    /**
+     * A page of wallets with their owners fetched in the same query (the response shows the
+     * owner's name, which would otherwise cost one extra query per wallet).
+     */
+    @EntityGraph(attributePaths = "user")
+    Page<Wallet> findAllBy(Pageable pageable);
 
     Optional<Wallet> findByWalletNumber(String walletNumber);
 
