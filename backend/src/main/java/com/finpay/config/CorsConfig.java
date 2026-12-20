@@ -23,8 +23,9 @@ public class CorsConfig {
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-XSRF-TOKEN"));
-        // Lets the frontend read how long to wait after a 429.
-        config.setExposedHeaders(Arrays.asList("Retry-After"));
+        // Retry-After: how long to wait after a 429. X-Correlation-ID: lets the SPA show the ID of a
+        // failed request so support can find it in the logs and the audit trail.
+        config.setExposedHeaders(Arrays.asList("Retry-After", "X-Correlation-ID"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);
 
