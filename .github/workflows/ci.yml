@@ -179,7 +179,7 @@ jobs:
         run: docker compose --profile tls up -d --build --wait --wait-timeout 300
 
       - name: Smoke test
-        run: ./scripts/tls-smoke.sh https://localhost
+        run: bash scripts/tls-smoke.sh https://localhost
 
       - name: Caddy and stack logs
         if: failure()
