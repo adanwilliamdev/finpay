@@ -72,8 +72,14 @@ public class SecurityConfig {
                         // The swagger paths are only reachable when springdoc is enabled
                         // (SWAGGER_ENABLED / dev profile); otherwise they simply 404.
                         // /auth/me is deliberately NOT listed: it needs a valid session.
+                        // /actuator/prometheus carries no credentials because Prometheus scrapes it over the
+                        // compose network, where the backend is only reachable by our own containers. nginx
+                        // and Caddy answer 404 for everything under /api/actuator except health, so it is
+                        // not reachable from outside. NEVER publish the backend port directly (see
+                        // docker-compose.yml) without also protecting this path.
                         .requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
-                                "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**").permitAll()
+                                "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**",
+                                "/actuator/prometheus").permitAll()
                         .anyRequest().authenticated())
                 // Without this, an unauthenticated request gets 403; the frontend relies on 401
                 // (expired / revoked token) to send the user back to the login page.
