@@ -42,7 +42,9 @@ jobs:
 
       # The integration tests start a real PostgreSQL through Testcontainers, which uses the
       # Docker daemon that GitHub-hosted Ubuntu runners already provide.
-      - name: Build and test
+      # `verify` also runs the quality gates bound to that phase: the JaCoCo coverage minimums for
+      # com.finpay.service / com.finpay.security* and the SpotBugs static analysis (see pom.xml).
+      - name: Build, test and quality gates
         run: mvn -B verify
 
       - name: Upload test reports
@@ -52,8 +54,19 @@ jobs:
           name: surefire-reports
           path: backend/target/surefire-reports
 
+      # Kept on success too: it is what you read to decide whether the minimums can be raised.
+      - name: Upload coverage and static-analysis reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-quality-reports
+          path: |
+            backend/target/site/jacoco
+            backend/target/spotbugsXml.xml
+          if-no-files-found: ignore
+
   frontend:
-    name: Frontend (tests + build)
+    name: Frontend (lint + types + tests + build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -77,14 +90,104 @@ jobs:
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Test
-        run: npm test -- --watchAll=false
+      # A warning is a failure: nothing may pile up unseen (the build no longer lints for us).
+      - name: Lint (zero warnings)
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests with coverage
+        run: npm run test:coverage
 
       - name: Build
-        # CI=false: Create React App turns every ESLint warning into a build error when CI=true.
         run: npm run build
-        env:
-          CI: 'false'
+
+  # Real stack (nginx + backend + PostgreSQL + Redis) driven by a browser: login -> transfer ->
+  # reverse, over the actual cookies, CSRF header and refresh flow. Unit tests mock all of that.
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password
+      REDIS_PASSWORD: ci-redis-password
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-1234
+      AUTH_COOKIE_SECURE: 'false'
+      SEED_DEMO_USERS: 'true'
+      SEED_ADMIN_PASSWORD: Ci-Admin@Passw0rd1
+      SEED_USER_PASSWORD: Ci-User@Passw0rd1
+      E2E_USER_EMAIL: user@finpay.com
+      E2E_USER_PASSWORD: Ci-User@Passw0rd1
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Install dependencies and the browser
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run the end-to-end tests
+        working-directory: frontend
+        run: npm run e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  # The optional "tls" profile (Caddy) used to be "not tested in CI". This smoke test starts it and
+  # checks what only a TLS terminator can get wrong: HTTPS answers, HTTP redirects, HSTS is sent,
+  # the SPA and the API are routed, and the operational endpoints stay hidden.
+  tls-smoke:
+    name: TLS profile smoke test (Caddy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [docker]
+    env:
+      POSTGRES_PASSWORD: ci-postgres-password
+      REDIS_PASSWORD: ci-redis-password
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-ci-secret-1234
+      DOMAIN: localhost
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start the stack with the tls profile
+        run: docker compose --profile tls up -d --build --wait --wait-timeout 300
+
+      - name: Smoke test
+        run: ./scripts/tls-smoke.sh https://localhost
+
+      - name: Caddy and stack logs
+        if: failure()
+        run: docker compose --profile tls logs --no-color --tail 200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile tls down -v
 
   docker:
     name: Docker images build
