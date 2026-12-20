@@ -1,5 +1,6 @@
 package com.finpay.security;
 
+import com.finpay.observability.FinpayMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -48,9 +49,13 @@ public class RefreshTokenService {
     private record UsedRow(String userId, String familyId, Instant familyStartedAt) {
     }
 
+    private record ReusedFamily(String familyId, String userId) {
+    }
+
     private static final int TOKEN_BYTES = 32;
 
     private final JdbcTemplate jdbc;
+    private final FinpayMetrics metrics;
     private final Duration ttl;
     private final Duration absoluteLifetime;
     private final Duration reuseGrace;
@@ -58,10 +63,12 @@ public class RefreshTokenService {
 
     public RefreshTokenService(
             JdbcTemplate jdbc,
+            FinpayMetrics metrics,
             @Value("${finpay.auth.refresh-token.ttl-days:7}") long ttlDays,
             @Value("${finpay.auth.refresh-token.absolute-lifetime-days:30}") long absoluteLifetimeDays,
             @Value("${finpay.auth.refresh-token.reuse-grace-seconds:10}") long reuseGraceSeconds) {
         this.jdbc = jdbc;
+        this.metrics = metrics;
         this.ttl = Duration.ofDays(ttlDays);
         this.absoluteLifetime = Duration.ofDays(absoluteLifetimeDays);
         this.reuseGrace = Duration.ofSeconds(reuseGraceSeconds);
@@ -100,11 +107,13 @@ public class RefreshTokenService {
 
         if (rows.isEmpty()) {
             detectReuse(hash, now);
+            metrics.refreshRotation("rejected");
             return Optional.empty();
         }
 
         UsedRow used = rows.get(0);
         String next = insert(used.userId(), used.familyId(), used.familyStartedAt(), now);
+        metrics.refreshRotation("rotated");
         return Optional.of(new Rotated(used.userId(), next));
     }
 
@@ -139,17 +148,20 @@ public class RefreshTokenService {
     }
 
     private void detectReuse(String hash, Instant now) {
-        List<String> families = jdbc.query(
-                "SELECT family_id FROM refresh_tokens WHERE token_hash = ? AND revoked_at IS NOT NULL AND revoked_at < ?",
-                (rs, i) -> rs.getString("family_id"),
+        List<ReusedFamily> families = jdbc.query(
+                "SELECT family_id, user_id FROM refresh_tokens WHERE token_hash = ? AND revoked_at IS NOT NULL AND revoked_at < ?",
+                (rs, i) -> new ReusedFamily(rs.getString("family_id"), rs.getString("user_id")),
                 hash, utc(now.minus(reuseGrace)));
         if (!families.isEmpty()) {
+            ReusedFamily reused = families.get(0);
             int revoked = jdbc.update(
                     "UPDATE refresh_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND family_id = ?",
-                    utc(now), families.get(0));
-            if (revoked > 0) {
-                log.warn("Refresh token reuse detected: revoked {} active token(s) of family {}", revoked, families.get(0));
-            }
+                    utc(now), reused.familyId());
+            // Counted even when nothing was left to revoke: a used token was presented again, so a
+            // copy of it exists somewhere. This is what the FinpayRefreshTokenReuseDetected alert watches.
+            metrics.refreshTokenReuseDetected();
+            log.warn("SECURITY refresh token reuse detected: user={} family={} revokedActiveTokens={}",
+                    reused.userId(), reused.familyId(), revoked);
         }
     }
 
