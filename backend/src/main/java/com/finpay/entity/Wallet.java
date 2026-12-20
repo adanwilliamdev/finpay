@@ -35,9 +35,10 @@ public class Wallet {
     @Builder.Default
     private BigDecimal balance = BigDecimal.ZERO;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 3)
+    @Enumerated(EnumType.STRING)
     @Builder.Default
-    private String currency = "BRL";
+    private Currency currency = Currency.BRL;
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
@@ -58,8 +59,35 @@ public class Wallet {
     @LastModifiedDate
     private Instant updatedAt;
 
+    /**
+     * Wallet lifecycle: {@code ACTIVE <-> BLOCKED}, and {@code CLOSED} is terminal (nothing may
+     * leave it, so a closed wallet can never be blocked or reactivated by mistake).
+     * Nothing creates CLOSED wallets yet; the state is already honoured by reversals.
+     */
     public enum WalletStatus {
         ACTIVE, BLOCKED, CLOSED
+    }
+
+    /** ACTIVE -> BLOCKED. @throws IllegalStateException from any other status. */
+    public void block() {
+        if (status == WalletStatus.BLOCKED) {
+            throw new IllegalStateException("Wallet is already blocked");
+        }
+        if (status == WalletStatus.CLOSED) {
+            throw new IllegalStateException("A closed wallet cannot be blocked");
+        }
+        this.status = WalletStatus.BLOCKED;
+    }
+
+    /** BLOCKED -> ACTIVE. @throws IllegalStateException from any other status. */
+    public void activate() {
+        if (status == WalletStatus.ACTIVE) {
+            throw new IllegalStateException("Wallet is already active");
+        }
+        if (status == WalletStatus.CLOSED) {
+            throw new IllegalStateException("A closed wallet cannot be reactivated");
+        }
+        this.status = WalletStatus.ACTIVE;
     }
 
     public void credit(BigDecimal amount) {
