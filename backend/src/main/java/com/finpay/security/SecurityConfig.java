@@ -2,6 +2,7 @@ package com.finpay.security;
 
 import com.finpay.security.ratelimit.RateLimitFilter;
 import com.finpay.security.ratelimit.TransactionRateLimitFilter;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -69,6 +70,15 @@ public class SecurityConfig {
                         .ignoringRequestMatchers(bearerRequests))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // The servlet container answers a rejection made in the filter chain (a CSRF
+                        // denial, an exception that escaped) with sendError(), which it serves by
+                        // forwarding to /error: an ERROR dispatch that runs this chain AGAIN, now
+                        // without the JWT filter (it skips error dispatches) and therefore anonymous.
+                        // Requiring authentication there replaced the real status with an empty 401,
+                        // which also made the SPA run a pointless refresh and then drop the session.
+                        // /error only renders the status, reason phrase and path (no message, no
+                        // stack trace: see server.error.* in application.yml).
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // The swagger paths are only reachable when springdoc is enabled
                         // (SWAGGER_ENABLED / dev profile); otherwise they simply 404.
                         // /auth/me is deliberately NOT listed: it needs a valid session.
