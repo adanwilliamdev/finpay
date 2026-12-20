@@ -2,7 +2,9 @@ package com.finpay.service;
 
 import com.finpay.entity.User;
 import com.finpay.exception.AccountTemporarilyLockedException;
+import com.finpay.observability.FinpayMetrics;
 import com.finpay.repository.UserRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -52,7 +54,9 @@ class LoginAttemptServiceTest {
     private final UserRepository repository = mock(UserRepository.class);
     private final MutableClock clock = new MutableClock();
     private final User user = User.builder().email(EMAIL).password("x").fullName("User Test").build();
-    private final LoginAttemptService service = new LoginAttemptService(repository, clock, 3, 30, 100, 24);
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final LoginAttemptService service =
+            new LoginAttemptService(repository, clock, new FinpayMetrics(meters), 3, 30, 100, 24);
 
     LoginAttemptServiceTest() {
         when(repository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
@@ -72,6 +76,22 @@ class LoginAttemptServiceTest {
             return ex.getRetryAfterSeconds();
         }
         throw new AssertionError("expected the account to be locked");
+    }
+
+    private double lockoutsCounted() {
+        return meters.get("finpay.auth.lockouts").counter().count();
+    }
+
+    @Test
+    void everyLockoutIsCounted() {
+        fail(2);
+        assertThat(lockoutsCounted()).isEqualTo(0.0);
+
+        fail(1); // the threshold (3) is reached: the account is locked
+        assertThat(lockoutsCounted()).isEqualTo(1.0);
+
+        fail(1); // one more wrong password extends the lockout, which counts again
+        assertThat(lockoutsCounted()).isEqualTo(2.0);
     }
 
     @Test
@@ -155,6 +175,6 @@ class LoginAttemptServiceTest {
     @Test
     void thresholdMustBePositive() {
         assertThatExceptionOfType(IllegalArgumentException.class)
-                .isThrownBy(() -> new LoginAttemptService(repository, clock, 0, 30, 100, 24));
+                .isThrownBy(() -> new LoginAttemptService(repository, clock, new FinpayMetrics(meters), 0, 30, 100, 24));
     }
 }
