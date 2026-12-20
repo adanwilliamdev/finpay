@@ -4,6 +4,7 @@ import com.finpay.repository.UserRepository;
 import com.finpay.repository.WalletRepository;
 import com.finpay.support.AbstractPostgresIntegrationTest;
 import com.finpay.support.TestFixtures;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +26,8 @@ class RefreshTokenServiceTest extends AbstractPostgresIntegrationTest {
     private WalletRepository walletRepository;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private MeterRegistry meters;
 
     private String newUserId() {
         return new TestFixtures(userRepository, walletRepository).createAccount("0").user().getId();
@@ -60,6 +63,33 @@ class RefreshTokenServiceTest extends AbstractPostgresIntegrationTest {
 
         // ...so the legitimate newest token is dead too.
         assertThat(service.rotate(second)).isEmpty();
+    }
+
+    private double reuseCount() {
+        return meters.get("finpay.auth.refresh_token.reuse_detected").counter().count();
+    }
+
+    /** The counter behind the FinpayRefreshTokenReuseDetected alert (monitoring/alerts). */
+    @Test
+    void reuseOfAUsedTokenIsCountedForAlerting() {
+        double before = reuseCount();
+        String first = service.issue(newUserId());
+        service.rotate(first).orElseThrow();
+
+        assertThat(reuseCount()).isEqualTo(before); // a normal rotation is not a reuse
+
+        assertThat(service.rotate(first)).isEmpty();
+
+        assertThat(reuseCount()).isEqualTo(before + 1);
+    }
+
+    @Test
+    void unknownTokensAreNotCountedAsReuse() {
+        double before = reuseCount();
+
+        assertThat(service.rotate("not-a-real-token")).isEmpty();
+
+        assertThat(reuseCount()).isEqualTo(before);
     }
 
     @Test
