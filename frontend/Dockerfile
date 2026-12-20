@@ -14,7 +14,8 @@ RUN npm run build
 
 # ---------- Runtime stage ----------
 # Official nginx image (digest-pinned) made to run as the unprivileged "nginx" user. This is the
-# same recipe nginxinc/nginx-unprivileged applies: no privileged port (8080), pid file and temp
+# same recipe nginxinc/nginx-unprivileged applies: no privileged port (8080), pid file (whatever
+# path the base image declares: it changed from /var/run to /run) and temp
 # dirs under /tmp, and the "user" directive removed (it only makes sense for a root master).
 FROM nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
 
@@ -22,7 +23,8 @@ FROM nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b56
 # (busybox / ssl_client flagged by Trivy).
 RUN apk upgrade --no-cache \
     && sed -i '/^user /d' /etc/nginx/nginx.conf \
-    && sed -i 's#/var/run/nginx.pid#/tmp/nginx.pid#' /etc/nginx/nginx.conf \
+    && sed -i -E 's#^[[:space:]]*pid[[:space:]]+[^;]+;#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf \
+    && grep -q '^pid /tmp/nginx.pid;' /etc/nginx/nginx.conf \
     && sed -i '/^http {/a \    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' /etc/nginx/nginx.conf \
     && mkdir -p /etc/nginx/snippets \
     && chown -R nginx:nginx /var/cache/nginx /etc/nginx
@@ -33,6 +35,6 @@ COPY --chown=nginx:nginx nginx/security-headers.conf /etc/nginx/snippets/securit
 
 USER nginx
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1
 CMD ["nginx", "-g", "daemon off;"]
