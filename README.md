@@ -445,11 +445,11 @@ Os tokens **não vêm no corpo** das respostas: só nos cookies `finpay_at` (acc
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| `GET` | `/api/wallets` | Listar carteiras (ADMIN) |
+| `GET` | `/api/wallets` | Listar carteiras, paginado (ADMIN): `?page=0&size=20`, `size` máximo 100, mais novas primeiro. A resposta é uma página (`content`, `totalElements`, ...), não um array |
 | `GET` | `/api/wallets/{id}` | Consultar carteira |
 | `GET` | `/api/wallets/user/{userId}` | Consultar carteira por usuário |
-| `POST` | `/api/wallets/{id}/block` | Bloquear carteira (ADMIN) |
-| `POST` | `/api/wallets/{id}/activate` | Ativar carteira (ADMIN) |
+| `POST` | `/api/wallets/{id}/block` | Bloquear carteira, `ACTIVE` → `BLOCKED` (ADMIN); `409` em qualquer outro status |
+| `POST` | `/api/wallets/{id}/activate` | Reativar carteira, `BLOCKED` → `ACTIVE` (ADMIN); `409` em qualquer outro status |
 
 ### 💸 Transactions
 
@@ -483,7 +483,8 @@ Os **testes de integração usam PostgreSQL real via Testcontainers**, então pr
 | `RefreshTokenServiceTest` | No PostgreSQL real: uso único, reuso revoga a família, expirado/desconhecido recusados, só o hash é gravado, logout e revogação por usuário |
 | `AuthCookiesTest` | Atributos dos cookies, `Secure` configurável, limpeza, prioridade do header `Bearer` sobre o cookie |
 | `RedisRateLimiterTest` | Limite compartilhado, `Retry-After` pelo TTL, chaves isoladas, `reset`, queda do Redis cai para o limitador em memória (não precisam de Docker) |
-| `WalletTest` | Regras de crédito/débito da entidade e ausência de recursão em `equals`/`hashCode` |
+| `WalletTest` | Regras de crédito/débito da entidade, ciclo de vida (`ACTIVE` ↔ `BLOCKED`, `CLOSED` terminal) e ausência de recursão em `equals`/`hashCode` |
+| `WalletAdminTest` | No PostgreSQL real: bloquear/reativar, carteira `CLOSED` imutável, listagem paginada de carteiras e `CHECK` de moeda recusando códigos não suportados |
 | `JwtTokenProviderTest` | Segredo fraco impede a inicialização, `jti` único por token, token adulterado/expirado rejeitado |
 | `TokenBlacklistTest` | Revogação gravada no PostgreSQL: vale para uma instância nova (sobrevive a reinício), revogar duas vezes não falha, expirados são removidos |
 | `LoginAttemptServiceTest` / `LoginLockoutApiTest` | Bloqueio da conta após N senhas erradas, tempo dobrando até o teto, decaimento das falhas antigas, sucesso zera o contador, uma conta bloqueada não afeta outra (HTTP 429 + `Retry-After`) |
@@ -582,6 +583,9 @@ Este projeto está licenciado sob a **MIT License**.
 - **Seeder:** as senhas públicas (`Admin@123`/`User@123`) só existem no profile `dev`; nos demais, senha configurada ou aleatória (impressa uma vez).
 - **Força bruta:** além do limite por IP, cada conta tem bloqueio temporário progressivo (HTTP 429), e os endpoints financeiros têm limite por usuário. O bloqueio é temporário e **não** usa `accountNonLocked`, então quem só conhece o e-mail da vítima atrasa o próximo login dela, mas não a desconecta nem desativa a conta.
 - **Tokens revogados:** tabela `revoked_tokens` (migration `V12`); o logout continua valendo após reiniciar o backend.
+- **Ciclo de vida da carteira:** `ACTIVE` ↔ `BLOCKED`; `CLOSED` é terminal (não pode ser bloqueada nem reativada). As regras ficam na entidade `Wallet`.
+- **Moeda:** enum `Currency` (hoje só `BRL`) gravado por nome, mais `CHECK` no banco (migration `V15`). Para suportar outra moeda, acrescente-a ao enum **e** amplie o `CHECK` numa nova migration.
+- **Flyway:** `baseline-on-migrate` só no profile `dev`. Em produção, apontar a aplicação para um banco não vazio que o Flyway nunca gerenciou falha na subida, em vez de "baselinar" e pular as migrations existentes. Bancos já gerenciados pelo Flyway não são afetados.
 - **Swagger:** desligado por padrão (`SWAGGER_ENABLED=true` ou profile `dev` para ligar).
 - **HTTPS:** perfil opcional `tls` do Compose (Caddy) com `Strict-Transport-Security`.
 - **Valores monetários:** `@Digits(integer = 17, fraction = 2)` nos DTOs de depósito, saque e transferência; antes, `10.999` era aceito e o banco arredondava, divergindo do saldo em memória.
