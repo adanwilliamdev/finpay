@@ -84,6 +84,12 @@ finpay:
     max-seconds: ${LOGIN_LOCKOUT_MAX_SECONDS:1800}
     # Failures older than this no longer count towards the next lockout.
     failure-window-hours: ${LOGIN_LOCKOUT_WINDOW_HOURS:24}
+  reconciliation:
+    # Compares every wallet balance with its ledger (see ReconciliationService). Spring cron:
+    # second minute hour day month weekday; the default runs hourly at minute 15. "-" disables it.
+    cron: ${RECONCILIATION_CRON:0 15 * * * *}
+    # At most this many mismatching wallets are logged/audited per run.
+    max-reported: ${RECONCILIATION_MAX_REPORTED:100}
   reversal:
     # How long after a transfer/withdrawal its sender may still reverse it (admins: unlimited)
     user-window-minutes: ${REVERSAL_USER_WINDOW_MINUTES:30}
@@ -118,7 +124,7 @@ finpay:
       max-requests: ${RATE_LIMIT_REGISTER_MAX:5}
       window-seconds: ${RATE_LIMIT_REGISTER_WINDOW_SECONDS:3600}
     # Money-moving endpoints (deposit, withdraw, transfer, reverse), per AUTHENTICATED USER.
-    # Stops a script from flooding the ledger with rejected (FAILED) attempts.
+    # Stops a script from flooding the audit trail with rejected (*_FAILED) attempts.
     transactions:
       max-requests: ${RATE_LIMIT_TRANSACTIONS_MAX:30}
       window-seconds: ${RATE_LIMIT_TRANSACTIONS_WINDOW_SECONDS:60}
