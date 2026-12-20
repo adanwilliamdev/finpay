@@ -68,7 +68,16 @@ test('login -> transfer -> reverse, through cookies, CSRF and the real API', asy
   );
   await row.getByRole('button', { name: 'Reverter' }).click();
   const reversed = await reverseResponse;
-  expect(reversed.status(), `POST ${reversed.url()} -> ${await reversed.text()}`).toBe(200);
+  // Everything needed to tell a CSRF denial, an expired session and a server error apart without
+  // re-running with a debugger: what the browser sent, and the correlation ID that finds the
+  // request in the backend logs (docker compose logs backend | grep <id>).
+  const sentHeaders = await reversed.request().allHeaders();
+  const diagnostics = [
+    `POST ${reversed.url()} -> ${reversed.status()} ${await reversed.text()}`,
+    `X-XSRF-TOKEN sent: ${'x-xsrf-token' in sentHeaders}`,
+    `X-Correlation-ID: ${reversed.headers()['x-correlation-id'] ?? '(none)'}`,
+  ].join('\n');
+  expect(reversed.status(), diagnostics).toBe(200);
 
   await expect(row).toContainText('Revertida');
   await expect(row.getByRole('button', { name: 'Reverter' })).toHaveCount(0);
