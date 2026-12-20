@@ -230,6 +230,44 @@ Os valores de transferências enviadas e recebidas são apresentados separadamen
 
 Como funciona: a chave é gravada **na mesma transação de banco** que move o dinheiro (tabela `idempotency_keys`, única por usuário + chave). Se duas requisições disputam a mesma chave, a restrição de unicidade desfaz a segunda e ela devolve o resultado da primeira. As chaves são mantidas por 24h (`IDEMPOTENCY_RETENTION_HOURS`). O frontend já envia a chave nas transferências.
 
+### 7. Observabilidade
+
+Antes só existia `/api/actuator/health`. Agora o backend expõe métricas (Micrometer → Prometheus), logs estruturados com *correlation ID* e regras de alerta.
+
+**Métricas** (`GET /api/actuator/prometheus`, definidas em `observability/FinpayMetrics.java`):
+
+| Métrica (Prometheus) | O que conta |
+|---|---|
+| `finpay_transactions_rejected_total{type,reason}` | Movimentações recusadas por regra de negócio (as `*_FAILED` da auditoria). `reason`: `insufficient_balance`, `currency_mismatch`, `wallet_inactive`, `reversal_not_allowed`, `other` |
+| `finpay_transactions_completed_total{type}` | Movimentações concluídas (após o commit); base para a taxa de rejeição |
+| `finpay_money_movement_duration_seconds_*{type,outcome}` | Latência de depósito/saque/transferência/estorno na camada de serviço (inclui espera pelo lock da carteira), com buckets de histograma para p95/p99. `outcome`: `completed`, `rejected`, `replayed`, `error` |
+| `finpay_auth_lockouts_total` | Contas bloqueadas temporariamente por senhas erradas seguidas |
+| `finpay_auth_login_attempts_total{outcome}` | `success`, `bad_credentials`, `locked_out`, `rejected` |
+| `finpay_auth_refresh_token_reuse_detected_total` | Refresh token já usado apresentado de novo (a sessão inteira é revogada) |
+| `finpay_auth_refresh_token_rotations_total{outcome}` | `rotated` / `rejected` |
+| `http_server_requests_seconds_*` | Latência HTTP por endpoint (histograma habilitado) |
+
+Todas as séries nascem zeradas na subida: o `increase()` do Prometheus não enxerga o primeiro incremento de uma série que ainda não existia, e o alerta de reuso perderia o primeiro caso.
+
+**Logs estruturados.** A imagem Docker grava um objeto JSON por linha (`LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash`; use `ecs` para Elastic Common Schema), com os campos `correlationId` e, após a autenticação, `userId`. Fora do Docker os logs continuam em texto, com `[cid=...]` em cada linha; para JSON, defina a mesma variável.
+
+**Correlation ID.** Cada requisição recebe um ID (o cabeçalho `X-Correlation-ID` do cliente, se for um identificador simples de até 64 caracteres `[A-Za-z0-9._-]`; senão, um UUID gerado, o que impede injeção de linhas falsas no log). Ele volta no cabeçalho da resposta (exposto ao navegador via CORS), aparece em todos os logs da requisição e é gravado em `audit_logs.correlation_id` (migration `V17`). Para investigar: pegue o ID de um erro e consulte `SELECT * FROM audit_logs WHERE correlation_id = '...'` junto com os logs. Jobs sem requisição (conciliação) usam `job-reconciliation-<uuid>`. Linhas antigas e lançamentos fora de requisição ficam com `NULL`.
+
+**Alertas** (`monitoring/alerts/finpay-alerts.yml`; suba com `docker compose --profile monitoring up -d`):
+
+| Alerta | Condição | Severidade |
+|---|---|---|
+| `FinpayRefreshTokenReuseDetected` | qualquer reuso de refresh token em 5 min | critical |
+| `FinpayAccountLockoutSpike` | 10 ou mais bloqueios de conta em 10 min | warning |
+| `FinpayRejectedTransactionsSpike` | 20 ou mais movimentações recusadas em 5 min | warning |
+| `FinpayRejectedTransactionsRatioHigh` | mais de 50% recusadas em 10 min (com pelo menos 10), por 5 min | critical |
+| `FinpayMoneyMovementSlow` | p95 das movimentações acima de 1 s por 10 min | warning |
+| `FinpayBackendDown` | Prometheus sem conseguir coletar o backend por 2 min | critical |
+
+Os limites são pontos de partida: ajuste ao seu tráfego. O Alertmanager sobe sem integração de notificação; `monitoring/alertmanager.yml` mostra como ligar Slack, e-mail ou webhook. Prometheus (`localhost:9090`) e Alertmanager (`localhost:9093`) escutam só em loopback.
+
+**Segurança do endpoint.** `/api/actuator/prometheus` não exige autenticação porque o Prometheus coleta pela rede interna do Compose. nginx e Caddy respondem **404** para tudo em `/api/actuator/*` exceto `health`, então ele não é alcançável de fora. Nunca publique a porta do backend direto no host sem proteger esse caminho. Um teste (`FinpayMetricsTest`) garante que toda métrica citada nas regras de alerta existe de fato na exportação.
+
 ---
 
 ## 🏗️ Arquitetura do Projeto
@@ -552,6 +590,7 @@ O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Test
 - [x] Rate limiters por IP/usuário em Redis (compartilhados entre réplicas).
 - [x] Token de acesso em cookie `HttpOnly` + CSRF (o JWT não fica mais no `localStorage`).
 - [x] Imagens Docker fixadas por digest (Dependabot atualiza tag e digest), CodeQL, SBOM (CycloneDX) e `npm audit` no CI.
+- [x] Observabilidade: métricas Micrometer/Prometheus, logs JSON com correlation ID (propagado para `audit_logs`) e alertas.
 - [ ] Migrar o frontend do Create React App (descontinuado) para Vite.
 - [ ] Deploy automatizado (CD).
 - [ ] Integração com serviços externos de pagamento.
@@ -607,7 +646,7 @@ Este projeto está licenciado sob a **MIT License**.
 
 - **Erros HTTP corretos:** JSON malformado, parâmetro com tipo errado, verbo HTTP inválido e conflito de unicidade agora respondem 400/405/409 (antes, 500). Login em conta desativada/bloqueada responde 403.
 - **Paginação limitada:** `size` máximo de 100 por página (`spring.data.web.pageable.max-page-size`).
-- **Health check:** `GET /api/actuator/health` (somente `health` exposto); usado pelos healthchecks do Docker e pelo `depends_on` do Compose.
+- **Health check:** `GET /api/actuator/health`, usado pelos healthchecks do Docker e pelo `depends_on` do Compose. Também exposto: `prometheus`, que o nginx/Caddy bloqueiam (veja *Observabilidade*).
 - **Contêineres:** backend e frontend rodam como usuário não-root (o frontend usa `nginxinc/nginx-unprivileged`, que escuta na porta 8080 do contêiner; no host continua em `localhost:3000`), ambos com `cap_drop: ALL` e `no-new-privileges`, e as imagens executam `apk upgrade` no build para incorporar correções do Alpine publicadas depois da imagem base; heap dimensionado pelo limite do contêiner, heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`Content-Security-Policy`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`). Antes, esses cabeçalhos **não chegavam** ao navegador: o nginx só herda `add_header` do `server` em `location` que não declara nenhum, e todas declaravam `Cache-Control`. Agora cada `location` inclui `frontend/nginx/security-headers.conf`.
 - **IP do cliente confiável:** o backend não publica porta no host, o frontend usa `/api` na mesma origem e o nginx **sobrescreve** `X-Forwarded-For` com o endereço do par que conectou. Antes, o navegador falava direto com a porta 8080 e podia forjar o cabeçalho para escapar do rate limit e falsificar o IP da auditoria.
 - **Depósito:** só ADMIN credita carteiras, a menos que `DEPOSIT_SELF_SERVICE_ENABLED=true` (demonstração). Não há gateway de pagamento por trás do endpoint.
