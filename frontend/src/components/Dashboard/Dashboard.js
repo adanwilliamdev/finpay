@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { useWallet } from '../../hooks/useWallet';
 import { transactionService } from '../../services/auth';
@@ -29,15 +29,12 @@ const Dashboard = () => {
   const [recentTransactions, setRecentTransactions] = useState([]);
   const [chartData, setChartData] = useState([]);
 
-  useEffect(() => {
-    if (wallet?.id) {
-      loadRecentTransactions();
-    }
-  }, [wallet]);
+  const walletId = wallet?.id;
 
-  const loadRecentTransactions = async () => {
+  const loadRecentTransactions = useCallback(async () => {
+    if (!walletId) return;
     try {
-      const data = await transactionService.getTransactions(wallet.id, 0, 5);
+      const data = await transactionService.getTransactions(walletId, 0, 5);
       setRecentTransactions(data.content || []);
 
       // Prepare chart data
@@ -52,7 +49,11 @@ const Dashboard = () => {
     } catch (error) {
       console.error('Error loading transactions:', error);
     }
-  };
+  }, [walletId]);
+
+  useEffect(() => {
+    loadRecentTransactions();
+  }, [loadRecentTransactions]);
 
   const handleRefresh = async () => {
     await refreshBalance();
