@@ -127,9 +127,9 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 
 Todas as operações financeiras são registradas no ledger, garantindo rastreabilidade das movimentações.
 
-O sistema registra depósitos, transferências, reversões e tentativas de operações rejeitadas.
+O sistema registra no ledger depósitos, saques, transferências e reversões.
 
-Os registros de operações malsucedidas recebem status `FAILED`, incluindo o motivo da rejeição, sem modificar os saldos das carteiras.
+Tentativas **rejeitadas** por regra de negócio (saldo insuficiente, carteira inativa, moedas diferentes) não movimentam nada e **não entram no ledger**: vão para a trilha de auditoria (`DEPOSIT_FAILED`, `WITHDRAWAL_FAILED`, `TRANSFER_FAILED`) com carteira, valor, motivo, usuário, IP e user agent. Assim um script que insiste em estourar o saldo não enche a tabela de transações nem o extrato dos usuários. Linhas `FAILED` gravadas por versões anteriores continuam existindo e visíveis só para o remetente.
 
 ### 2. Controle de concorrência
 
@@ -170,10 +170,37 @@ Rejeições por regras de negócio retornam `409 Conflict`, enquanto operações
 ### 4. Auditoria e integridade
 
 - Registro de operações financeiras.
-- Histórico de operações rejeitadas.
+- Trilha de auditoria **append-only**: o banco recusa `UPDATE`, `DELETE` e `TRUNCATE` em `audit_logs` (triggers da migration `V16`), mesmo para o usuário da aplicação.
+- Tentativas rejeitadas registradas na auditoria (`*_FAILED`), fora do ledger.
+- **Reconciliação ledger × saldo**: um job (por padrão, de hora em hora) confere se o saldo de cada carteira bate com o que o ledger justifica e grava `RECONCILIATION_MISMATCH` na auditoria, com log `ERROR` (marcador `LEDGER RECONCILIATION MISMATCH`, bom para alertas). Veja a seção abaixo.
 - Rastreabilidade das reversões.
 - Validação de saldo antes das movimentações.
 - Integridade dos registros por meio de transações de banco de dados.
+
+#### Reconciliação do ledger
+
+O ledger e `wallets.balance` são gravados na mesma transação, então só divergem por bug, correção manual em SQL ou adulteração. O `ReconciliationService` compara os dois num único `SELECT` (um snapshot consistente): para cada carteira, `depósitos recebidos + transferências recebidas − saques − transferências enviadas`, só com linhas `COMPLETED` (a mesma regra do resumo financeiro). Diferenças são logadas em `ERROR` e auditadas; uma execução limpa loga um `INFO`.
+
+- Com várias réplicas do backend, apenas uma executa por ciclo: o job toma um *advisory lock* do PostgreSQL (`pg_try_advisory_xact_lock`), liberado ao fim da transação mesmo que a instância morra. Não precisa de tabela nem de biblioteca extra (ShedLock).
+- O custo é uma varredura das transações `COMPLETED` a cada execução, adequado ao volume deste projeto; em volumes muito maiores, reconcilie de forma incremental.
+- Uma divergência persistente é reportada de novo a cada execução, o que serve de alarme contínuo até ser corrigida.
+
+#### Endurecimento da auditoria (opcional)
+
+Os triggers da `V16` impedem alterar ou apagar a auditoria, mas o dono da tabela ou um superusuário ainda pode removê-los. Para uma garantia que vale até contra as credenciais da aplicação, rode as migrations com um papel dono e a aplicação com um papel que só tem `SELECT`/`INSERT` em `audit_logs` (o Flyway aceita credenciais próprias em `spring.flyway.user` / `spring.flyway.password`):
+
+```sql
+-- como superusuário, uma vez
+CREATE ROLE finpay_owner LOGIN PASSWORD '...';   -- roda as migrations
+CREATE ROLE finpay_app   LOGIN PASSWORD '...';   -- usado pela aplicação (DB_USER)
+ALTER DATABASE finpay OWNER TO finpay_owner;
+-- depois que as migrations rodarem:
+GRANT USAGE ON SCHEMA public TO finpay_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO finpay_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_logs FROM finpay_app;
+```
+
+Esta versão **não** encadeia hashes entre as linhas da auditoria: a auditoria é gravada dentro da transação que move o dinheiro, e uma cadeia exige serializar todas as inserções até o `COMMIT` (um lock global), o que serializaria todas as movimentações. Se for preciso prova de adulteração, o caminho é selar lotes periodicamente (hash do lote anterior + linhas novas) fora do caminho crítico.
 
 ### 5. Resumo financeiro
 
@@ -382,6 +409,8 @@ O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor
 | `RATE_LIMIT_TRANSACTIONS_MAX` / `RATE_LIMIT_TRANSACTIONS_WINDOW_SECONDS` | Não | `30` / `60` | Depósitos, saques, transferências e reversões por **usuário** na janela |
 | `DOMAIN` | Não | `localhost` | Domínio do perfil `tls` do Compose (Caddy) |
 | `RATE_LIMIT_ENABLED` | Não | `true` | Liga/desliga o rate limiting de login e registro |
+| `RECONCILIATION_CRON` | Não | `0 15 * * * *` | Quando roda a reconciliação ledger × saldo (cron do Spring: segundo minuto hora dia mês dia-da-semana). `-` desliga o job |
+| `RECONCILIATION_MAX_REPORTED` | Não | `100` | Máximo de carteiras divergentes logadas/auditadas por execução |
 | `RATE_LIMIT_LOGIN_MAX` / `RATE_LIMIT_LOGIN_WINDOW_SECONDS` | Não | `10` / `60` | Tentativas de login por IP na janela |
 | `RATE_LIMIT_REGISTER_MAX` / `RATE_LIMIT_REGISTER_WINDOW_SECONDS` | Não | `5` / `3600` | Cadastros por IP na janela |
 | `RATE_LIMIT_TRUST_FORWARDED_FOR` | Não | `false` | Usa o último salto de `X-Forwarded-For` como IP do cliente, no rate limit e na auditoria. **Só ative se o backend for inacessível sem passar pelo proxy** (o Compose já cumpre isso: não publica a porta 8080) |
@@ -477,13 +506,15 @@ Os **testes de integração usam PostgreSQL real via Testcontainers**, então pr
 
 | Teste | O que garante |
 |---|---|
-| `TransactionConcurrencyTest` | Transferências opostas simultâneas conservam o dinheiro e não geram deadlock; disputa por saldo nunca deixa a carteira negativa e registra as rejeições como `FAILED`; reversões simultâneas da mesma transação: só uma vence; retentativa com a mesma `Idempotency-Key` move o dinheiro uma vez só (inclusive em requisições simultâneas); regras de autorização de reversão, saque e transferência |
+| `TransactionConcurrencyTest` | Transferências opostas simultâneas conservam o dinheiro e não geram deadlock; disputa por saldo nunca deixa a carteira negativa e registra as rejeições só na auditoria (`TRANSFER_FAILED`), sem linha no ledger; reversões simultâneas da mesma transação: só uma vence; retentativa com a mesma `Idempotency-Key` move o dinheiro uma vez só (inclusive em requisições simultâneas); regras de autorização de reversão, saque e transferência |
 | `TransactionApiTest` | Fluxo HTTP completo com a cadeia de segurança real: registro, JWT, logout revogando o token, `Idempotency-Key`, códigos 400/401/403/422 |
 | `AuthSessionApiTest` | Sessão por cookie de ponta a ponta: cookies `HttpOnly`/`SameSite=Strict` e token fora do corpo, `/auth/me`, CSRF obrigatório em escritas por cookie, rotação do refresh token, reuso de token roubado revogando a sessão, logout |
 | `RefreshTokenServiceTest` | No PostgreSQL real: uso único, reuso revoga a família, expirado/desconhecido recusados, só o hash é gravado, logout e revogação por usuário |
 | `AuthCookiesTest` | Atributos dos cookies, `Secure` configurável, limpeza, prioridade do header `Bearer` sobre o cookie |
 | `RedisRateLimiterTest` | Limite compartilhado, `Retry-After` pelo TTL, chaves isoladas, `reset`, queda do Redis cai para o limitador em memória (não precisam de Docker) |
 | `WalletTest` | Regras de crédito/débito da entidade, ciclo de vida (`ACTIVE` ↔ `BLOCKED`, `CLOSED` terminal) e ausência de recursão em `equals`/`hashCode` |
+| `ReconciliationServiceTest` | No PostgreSQL real: saldos montados por depósito, transferência, saque, reversões e tentativa rejeitada batem com o ledger; saldo alterado fora do ledger é detectado; a execução agendada grava `RECONCILIATION_MISMATCH`; instância sem o lock do cluster não faz nada; saldos continuam batendo após transferências concorrentes com estouro de saldo |
+| `AuditLogImmutabilityTest` | `audit_logs` aceita inserção e recusa `UPDATE`, `DELETE` e `TRUNCATE` |
 | `WalletAdminTest` | No PostgreSQL real: bloquear/reativar, carteira `CLOSED` imutável, listagem paginada de carteiras e `CHECK` de moeda recusando códigos não suportados |
 | `JwtTokenProviderTest` | Segredo fraco impede a inicialização, `jti` único por token, token adulterado/expirado rejeitado |
 | `TokenBlacklistTest` | Revogação gravada no PostgreSQL: vale para uma instância nova (sobrevive a reinício), revogar duas vezes não falha, expirados são removidos |
