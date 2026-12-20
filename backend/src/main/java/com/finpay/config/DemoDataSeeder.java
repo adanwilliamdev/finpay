@@ -1,5 +1,6 @@
 package com.finpay.config;
 
+import com.finpay.entity.Currency;
 import com.finpay.entity.Transaction;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
@@ -120,7 +121,7 @@ public class DemoDataSeeder implements CommandLineRunner {
         Wallet wallet = walletRepository.save(Wallet.builder()
                 .walletNumber(walletNumber)
                 .balance(initialBalance)
-                .currency("BRL")
+                .currency(Currency.BRL)
                 .status(Wallet.WalletStatus.ACTIVE)
                 .user(user)
                 .build());
@@ -133,7 +134,7 @@ public class DemoDataSeeder implements CommandLineRunner {
                     .type(Transaction.TransactionType.DEPOSIT)
                     .status(Transaction.TransactionStatus.COMPLETED)
                     .description("Demo opening balance")
-                    .currency("BRL")
+                    .currency(Currency.BRL)
                     .destinationWallet(wallet)
                     .balanceBefore(BigDecimal.ZERO)
                     .balanceAfter(initialBalance)
