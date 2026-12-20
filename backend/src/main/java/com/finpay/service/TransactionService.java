@@ -77,11 +77,10 @@ public class TransactionService {
     //
     // These methods are intentionally NOT @Transactional. The money movement runs inside
     // a programmatic transaction (TransactionTemplate); when a business rule rejects the
-    // operation that transaction rolls back and ONLY THEN is a FAILED record written, in a
-    // fresh transaction. Writing it inside the failing transaction would be rolled back with
-    // it, and writing it with REQUIRES_NEW from inside would self-deadlock: the new
-    // connection's FK check needs a KEY SHARE lock on wallet rows that the outer transaction
-    // holds FOR UPDATE.
+    // operation that transaction rolls back and ONLY THEN is the rejection written to the
+    // AUDIT TRAIL (never to the ledger), in a fresh transaction. Writing it inside the failing
+    // transaction would be rolled back with it, and writing it with REQUIRES_NEW from inside
+    // would risk a self-deadlock against the wallet rows the outer transaction holds FOR UPDATE.
     // Consequence: callers must not wrap these methods in their own transaction.
     // ------------------------------------------------------------------------------------
 
@@ -90,13 +89,13 @@ public class TransactionService {
     }
 
     public TransactionResponse deposit(DepositRequest request, String idempotencyKey, HttpServletRequest httpRequest) {
-        // Checked before anything else: no wallet lock, no idempotency record, no FAILED ledger row
+        // Checked before anything else: no wallet lock, no idempotency record, no rejection audit entry
         // for a caller who was never allowed to deposit in the first place.
         requireDepositPermission();
         log.info("Processing deposit of {} to wallet: {}", request.getAmount(), request.getWalletId());
         String hash = IdempotencyService.hash("DEPOSIT", request.getWalletId(),
                 canonical(request.getAmount()), nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash, httpRequest,
+        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
                 () -> doDeposit(request, httpRequest));
     }
 
@@ -108,7 +107,7 @@ public class TransactionService {
         log.info("Processing withdrawal of {} from wallet: {}", request.getAmount(), request.getWalletId());
         String hash = IdempotencyService.hash("WITHDRAWAL", request.getWalletId(),
                 canonical(request.getAmount()), nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash, httpRequest,
+        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
                 () -> doWithdraw(request, httpRequest));
     }
 
@@ -122,7 +121,7 @@ public class TransactionService {
         String hash = IdempotencyService.hash("TRANSFER", request.getSourceWalletId(),
                 request.getDestinationWalletId(), canonical(request.getAmount()),
                 nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash, httpRequest,
+        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
                 () -> doTransfer(request, httpRequest));
     }
 
@@ -138,7 +137,6 @@ public class TransactionService {
      * </ul>
      */
     private TransactionResponse executeMoneyMovement(String key, String requestHash,
-                                                     HttpServletRequest httpRequest,
                                                      Supplier<TransactionResponse> operation) {
         if (key != null) {
             Optional<TransactionResponse> replay = findReplay(key, requestHash);
@@ -165,7 +163,7 @@ public class TransactionService {
                     return replay.get();
                 }
             }
-            recordFailedAttempt(rejected, httpRequest);
+            recordRejection(rejected);
             throw rejected.getReason();
         } catch (DataIntegrityViolationException duplicate) {
             // Lost the race on the idempotency unique constraint: our movement was rolled back.
@@ -358,52 +356,41 @@ public class TransactionService {
     }
 
     /**
-     * Persists a FAILED ledger entry (plus an audit entry) for an attempt rejected by a business
-     * rule. Runs after the failed transaction has rolled back. Never throws: the caller is about
-     * to rethrow the real business exception and that one must not be masked.
+     * Writes an audit entry ({@code DEPOSIT_FAILED}, {@code WITHDRAWAL_FAILED} or
+     * {@code TRANSFER_FAILED}) for an attempt rejected by a business rule. Runs after the failed
+     * transaction has rolled back. Never throws: the caller is about to rethrow the real business
+     * exception and that one must not be masked.
+     * <p>
+     * A rejection is deliberately NOT a ledger row: nothing moved, and a script hammering the
+     * API with overdrafts would otherwise fill the transactions table and every user's history
+     * with noise. The audit trail keeps what an investigation needs (who, when, from where, which
+     * wallets, how much, why); the actor, IP and user agent come from the current request.
      */
-    private void recordFailedAttempt(RejectedOperationException rejected, HttpServletRequest httpRequest) {
+    private void recordRejection(RejectedOperationException rejected) {
         try {
-            transactionTemplate.executeWithoutResult(status -> {
-                Wallet source = rejected.sourceWalletId != null
-                        ? walletRepository.findById(rejected.sourceWalletId).orElse(null) : null;
-                Wallet destination = rejected.destinationWalletId != null
-                        ? walletRepository.findById(rejected.destinationWalletId).orElse(null) : null;
-                Wallet reference = source != null ? source : destination;
-                if (reference == null) {
-                    return;
-                }
-
-                String reason = rejected.getReason().getMessage();
-                Transaction failed = transactionRepository.save(Transaction.builder()
-                        .transactionId(generateTransactionId())
-                        .amount(rejected.amount)
-                        .type(rejected.type)
-                        .status(TransactionStatus.FAILED)
-                        .description(failureDescription(reason, rejected.description))
-                        .currency(reference.getCurrency())
-                        .sourceWallet(source)
-                        .destinationWallet(destination)
-                        // nothing moved: before == after
-                        .balanceBefore(reference.getBalance())
-                        .balanceAfter(reference.getBalance())
-                        .ipAddress(RequestUtil.getClientIp(httpRequest))
-                        .userAgent(RequestUtil.getUserAgent(httpRequest))
-                        .build());
-
-                auditService.logAction(rejected.type.name() + "_FAILED", "Transaction", failed.getId(),
-                        null, String.format("amount=%s; reason=%s", rejected.amount, reason), reason);
-            });
+            String walletId = rejected.sourceWalletId != null
+                    ? rejected.sourceWalletId : rejected.destinationWalletId;
+            if (walletId == null) {
+                return;
+            }
+            transactionTemplate.executeWithoutResult(status ->
+                    auditService.logAction(rejected.type.name() + "_FAILED", "Wallet", walletId,
+                            null, rejectionDetails(rejected), rejected.getReason().getMessage()));
         } catch (RuntimeException e) {
-            log.error("Could not record failed {} attempt (original failure: {})",
+            log.error("Could not record rejected {} attempt (original failure: {})",
                     rejected.type, rejected.getReason().getMessage(), e);
         }
     }
 
-    private static String failureDescription(String reason, String description) {
-        String text = "Failed: " + reason
-                + (description != null && !description.isBlank() ? " - " + description : "");
-        return text.length() > 500 ? text.substring(0, 500) : text;
+    private static String rejectionDetails(RejectedOperationException rejected) {
+        String description = rejected.description;
+        if (description != null && description.length() > 500) {
+            description = description.substring(0, 500);
+        }
+        return String.format("amount=%s; source=%s; destination=%s; reason=%s%s",
+                rejected.amount, rejected.sourceWalletId, rejected.destinationWalletId,
+                rejected.getReason().getMessage(),
+                description != null && !description.isBlank() ? "; description=" + description : "");
     }
 
     // ------------------------------------------------------------------------------------
@@ -697,7 +684,7 @@ public class TransactionService {
     /**
      * Internal signal: a deposit/withdrawal/transfer was rejected by a business rule AFTER ownership was
      * verified. It rolls back the money-movement transaction and carries what is needed to
-     * write the FAILED ledger entry; the public methods unwrap it and rethrow the original
+     * write the audit entry; the public methods unwrap it and rethrow the original
      * exception, so it never reaches the exception handler.
      */
     private static final class RejectedOperationException extends RuntimeException {
