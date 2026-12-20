@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finpay.security.AuthCookies;
 import com.finpay.support.AbstractPostgresIntegrationTest;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -119,6 +121,31 @@ class AuthSessionApiTest extends AbstractPostgresIntegrationTest {
         assertThat(xsrf).isNotNull();
         assertThat(xsrf.isHttpOnly()).isFalse();
         assertThat(xsrf.getPath()).isEqualTo("/");
+    }
+
+    /**
+     * MockMvc never forwards to /error, so the tests above see a CSRF denial as a plain 403. A real
+     * container answers sendError() with an ERROR dispatch to /error that runs the security chain
+     * again, anonymously. That page used to require authentication, which turned every rejection
+     * made in the filter chain (CSRF denial, escaped exception) into an empty 401. This simulates
+     * that second pass: the status the container is reporting must come through unchanged.
+     */
+    @Test
+    void errorDispatchReportsTheRealStatusInsteadOfAnEmpty401() throws Exception {
+        mockMvc.perform(get("/error")
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
+                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/api/transactions/x/reverse")
+                        .with(request -> {
+                            request.setDispatcherType(DispatcherType.ERROR);
+                            return request;
+                        }))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void errorPageIsNotReachableAsAnOrdinaryAnonymousRequest() throws Exception {
+        // Only the ERROR dispatch is open: a direct anonymous request to /error is still refused.
+        mockMvc.perform(get("/error")).andExpect(status().isUnauthorized());
     }
 
     @Test
