@@ -17,6 +17,26 @@
 
 ---
 
+## 📑 Sumário
+
+- [Sobre o Projeto](#-sobre-o-projeto)
+- [Telas](#-telas)
+- [Tecnologias](#-tecnologias)
+- [Funcionalidades](#-funcionalidades)
+- [Diferenciais Técnicos](#-diferenciais-técnicos)
+- [Arquitetura do Projeto](#-arquitetura-do-projeto)
+- [Executando o Projeto](#-executando-o-projeto)
+- [Variáveis de Ambiente](#-variáveis-de-ambiente)
+- [Credenciais de Demonstração](#-credenciais-de-demonstração)
+- [API Endpoints](#-api-endpoints)
+- [Testes](#-testes)
+- [Notas de endurecimento](#-notas-de-endurecimento)
+- [Melhorias Futuras](#-melhorias-futuras)
+- [Contribuindo](#-contribuindo)
+- [Licença](#-licença)
+
+---
+
 ## 📌 Sobre o Projeto
 
 O **FinPay** é uma plataforma full stack de carteira digital desenvolvida para simular operações financeiras de uma aplicação bancária moderna.
@@ -37,6 +57,51 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 - Versionamento do banco de dados com Flyway.
 - Documentação da API com Swagger/OpenAPI.
 - Testes de integração com PostgreSQL real (Testcontainers), incluindo cenários de concorrência, e CI com GitHub Actions.
+
+---
+
+## 📸 Telas
+
+> Capturas feitas com dados fictícios de demonstração.
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Painel com saldo, indicadores, gráfico e transações recentes" width="900">
+  <br>
+  <sub><strong>Painel</strong> — saldo, indicadores de movimentação, gráfico e transações recentes</sub>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/transacoes.png" alt="Histórico de transações com filtros e botão de reversão"><br>
+      <sub><strong>Histórico de transações</strong> — filtros no servidor, situação e reversão</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/transferencia.png" alt="Formulário de transferência entre carteiras"><br>
+      <sub><strong>Transferência</strong> — carteira de destino, valor e descrição</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/carteira.png" alt="Visão geral da carteira"><br>
+      <sub><strong>Carteira</strong> — número, situação, moeda e resumo da conta</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/login.png" alt="Tela de login"><br>
+      <sub><strong>Login</strong> — sessão por cookies <code>HttpOnly</code></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/cadastro.png" alt="Tela de cadastro"><br>
+      <sub><strong>Cadastro</strong> — validação de e-mail, senha forte e CPF/CNPJ</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/dashboard-mobile.png" alt="Painel em tela de celular" width="240"><br>
+      <sub><strong>Responsivo</strong> — painel no celular</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -275,7 +340,7 @@ Os limites são pontos de partida: ajuste ao seu tráfego. O Alertmanager sobe s
 
 ---
 
-## 🏗️ Arquitetura do Projeto
+## 🏗 Arquitetura do Projeto
 
 ```text
 finpay/
@@ -313,6 +378,7 @@ finpay/
 │   ├── vite.config.ts
 │   └── package.json
 │
+├── docs/screenshots/               # capturas de tela usadas neste README
 ├── scripts/tls-smoke.sh            # smoke test do perfil `tls` (Caddy)
 ├── .github/workflows/ci.yml
 ├── .env.example
@@ -321,7 +387,7 @@ finpay/
 
 ---
 
-## ⚙️ Executando o Projeto
+## ⚙ Executando o Projeto
 
 ### Pré-requisitos
 
@@ -431,7 +497,7 @@ O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor
 
 ---
 
-## ⚙️ Variáveis de Ambiente
+## ⚙ Variáveis de Ambiente
 
 | Variável | Obrigatória | Padrão | Descrição |
 |---|---|---|---|
@@ -479,7 +545,7 @@ As senhas acima valem **apenas** com `-Dspring-boot.run.profiles=dev`. No Docker
 docker compose logs backend | grep -A4 "DEMO CREDENTIALS"
 ```
 
-> ⚠️ Credenciais destinadas exclusivamente a ambientes de desenvolvimento e demonstração.
+> ⚠ Credenciais destinadas exclusivamente a ambientes de desenvolvimento e demonstração.
 
 ### Configuração do Seeder
 
@@ -612,7 +678,37 @@ O workflow `.github/workflows/ci.yml` roda, a cada push e pull request:
 
 ---
 
-## 🗺️ Melhorias Futuras
+## 🛡 Notas de endurecimento
+
+- **Erros HTTP corretos:** JSON malformado, parâmetro com tipo errado, verbo HTTP inválido e conflito de unicidade agora respondem 400/405/409 (antes, 500). Login em conta desativada/bloqueada responde 403.
+- **Paginação limitada:** `size` máximo de 100 por página (`spring.data.web.pageable.max-page-size`).
+- **Health check:** `GET /api/actuator/health`, usado pelos healthchecks do Docker e pelo `depends_on` do Compose. Também exposto: `prometheus`, que o nginx/Caddy bloqueiam (veja *Observabilidade*).
+- **Contêineres:** backend e frontend rodam como usuário não-root (o frontend usa `nginxinc/nginx-unprivileged`, que escuta na porta 8080 do contêiner; no host continua em `localhost:3000`), ambos com `cap_drop: ALL` e `no-new-privileges`, e as imagens executam `apk upgrade` no build para incorporar correções do Alpine publicadas depois da imagem base; heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`Content-Security-Policy`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`). Antes, esses cabeçalhos **não chegavam** ao navegador: o nginx só herda `add_header` do `server` em `location` que não declara nenhum, e todas declaravam `Cache-Control`. Agora cada `location` inclui `frontend/nginx/security-headers.conf`.
+- **IP do cliente confiável:** o backend não publica porta no host, o frontend usa `/api` na mesma origem e o nginx **sobrescreve** `X-Forwarded-For` com o endereço do par que conectou. Antes, o navegador falava direto com a porta 8080 e podia forjar o cabeçalho para escapar do rate limit e falsificar o IP da auditoria.
+- **Depósito:** só ADMIN credita carteiras, a menos que `DEPOSIT_SELF_SERVICE_ENABLED=true` (demonstração). Não há gateway de pagamento por trás do endpoint.
+- **Seeder:** as senhas públicas (`Admin@123`/`User@123`) só existem no profile `dev`; nos demais, senha configurada ou aleatória (impressa uma vez).
+- **Força bruta:** além do limite por IP, cada conta tem bloqueio temporário progressivo (HTTP 429), e os endpoints financeiros têm limite por usuário. O bloqueio é temporário e **não** usa `accountNonLocked`, então quem só conhece o e-mail da vítima atrasa o próximo login dela, mas não a desconecta nem desativa a conta.
+- **Tokens revogados:** tabela `revoked_tokens` (migration `V12`); o logout continua valendo após reiniciar o backend.
+- **Ciclo de vida da carteira:** `ACTIVE` ↔ `BLOCKED`; `CLOSED` é terminal (não pode ser bloqueada nem reativada). As regras ficam na entidade `Wallet`.
+- **Moeda:** enum `Currency` (hoje só `BRL`) gravado por nome, mais `CHECK` no banco (migration `V15`). Para suportar outra moeda, acrescente-a ao enum **e** amplie o `CHECK` numa nova migration.
+- **Flyway:** `baseline-on-migrate` só no profile `dev`. Em produção, apontar a aplicação para um banco não vazio que o Flyway nunca gerenciou falha na subida, em vez de "baselinar" e pular as migrations existentes. Bancos já gerenciados pelo Flyway não são afetados.
+- **Swagger:** desligado por padrão (`SWAGGER_ENABLED=true` ou profile `dev` para ligar).
+- **HTTPS:** perfil opcional `tls` do Compose (Caddy) com `Strict-Transport-Security`.
+- **Valores monetários:** `@Digits(integer = 17, fraction = 2)` nos DTOs de depósito, saque e transferência; antes, `10.999` era aceito e o banco arredondava, divergindo do saldo em memória.
+- **E-mail e documento:** cadastro normaliza o e-mail para minúsculas e a migration `V10` cria índice único em `lower(email)` (falha se já existirem contas que diferem só pela caixa: unifique-as antes). `documentNumber` passa por validação real de CPF/CNPJ (`ValidationUtil`), também no frontend.
+- **Sessão x conta desativada:** o filtro JWT recusa tokens de contas desativadas, bloqueadas ou expiradas.
+- **Versões alinhadas:** imagens Docker usam Java 21 e Node 22 (o Node 20 chegou ao fim da vida em abril de 2026), as mesmas versões do CI.
+- **Imagens reproduzíveis:** todas as imagens base (Maven, Temurin, Node, nginx, PostgreSQL, Redis, Caddy) são fixadas por `tag@sha256`. O Dependabot (`docker` e `docker-compose`) propõe a atualização de tag e digest juntos; o `apk upgrade` no build continua trazendo correções do Alpine.
+- **Contêineres sem root:** backend e frontend (nginx oficial, fixado por digest, rodando como usuário `nginx` na porta 8080) e Redis rodam sem privilégios, com `cap_drop: ALL` e `no-new-privileges`.
+- **Frontend:** cliente HTTP único (`services/api.js`) sem nenhum token no JavaScript: envia os cookies, devolve o token CSRF e, ao receber `401`, faz **um** refresh compartilhado entre requisições simultâneas (e serializado entre abas com Web Locks, porque o refresh token é de uso único) e repete a requisição; o logout limpa a sessão local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
+- **Frontend (valores e idioma):** o valor da transferência sai do formulário como **string decimal** (`"1250.50"`, normalizada em `utils/money.ts`) e nunca passa por `parseFloat`; o Jackson converte direto para `BigDecimal`, e o backend continua validando duas casas. A interface usa um único idioma (pt-BR), com todos os textos em `frontend/src/i18n/pt-BR.ts`. As mensagens de erro vindas da API (`message` das respostas 4xx) continuam no idioma do backend.
+- **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
+- **Dependabot** semanal (Maven/npm) e mensal (Docker/Compose/Actions), e job de build das imagens Docker no CI.
+- **Análise no CI:** Trivy (dependências, segredos e imagens), **CodeQL** (Java e JavaScript, workflow `codeql.yml`; desative o "default setup" do CodeQL nas configurações do repositório, senão o GitHub recusa os resultados), `npm audit` das dependências de produção e **SBOM CycloneDX** do código e das duas imagens, publicado como artefato do build.
+
+---
+
+## 🗺 Melhorias Futuras
 
 - [x] Idempotência de requisições financeiras.
 - [x] Testes de concorrência.
@@ -628,6 +724,7 @@ O workflow `.github/workflows/ci.yml` roda, a cada push e pull request:
 - [x] Observabilidade: métricas Micrometer/Prometheus, logs JSON com correlation ID (propagado para `audit_logs`) e alertas.
 - [x] Migrar o frontend do Create React App (descontinuado) para Vite, com TypeScript nos módulos críticos e textos centralizados em pt-BR (react-i18next).
 - [x] Gate de cobertura (JaCoCo), SpotBugs, ESLint sem avisos, testes e2e (Playwright) e smoke test do perfil `tls` no CI.
+- [x] Histórico de transações com filtros no servidor (tipo, status, período, busca), sinal +/- conforme o lado da carteira e botão de reversão na interface.
 - [ ] Deploy automatizado (CD).
 - [ ] Integração com serviços externos de pagamento.
 - [ ] Notificações de movimentações financeiras.
@@ -675,34 +772,3 @@ Este projeto está licenciado sob a **MIT License**.
   &nbsp;•&nbsp;
   <a href="https://adanwilliamdev.github.io/">Portfólio</a>
 </p>
-
----
-
-## 🛡️ Notas de endurecimento
-
-- **Erros HTTP corretos:** JSON malformado, parâmetro com tipo errado, verbo HTTP inválido e conflito de unicidade agora respondem 400/405/409 (antes, 500). Login em conta desativada/bloqueada responde 403.
-- **Paginação limitada:** `size` máximo de 100 por página (`spring.data.web.pageable.max-page-size`).
-- **Health check:** `GET /api/actuator/health`, usado pelos healthchecks do Docker e pelo `depends_on` do Compose. Também exposto: `prometheus`, que o nginx/Caddy bloqueiam (veja *Observabilidade*).
-- **Contêineres:** backend e frontend rodam como usuário não-root (o frontend usa `nginxinc/nginx-unprivileged`, que escuta na porta 8080 do contêiner; no host continua em `localhost:3000`), ambos com `cap_drop: ALL` e `no-new-privileges`, e as imagens executam `apk upgrade` no build para incorporar correções do Alpine publicadas depois da imagem base; heap dimensionado pelo limite do contêiner, heap dimensionado pelo limite do contêiner, *graceful shutdown*; PostgreSQL publicado apenas em `127.0.0.1`; nginx com cabeçalhos de segurança (`Content-Security-Policy`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`). Antes, esses cabeçalhos **não chegavam** ao navegador: o nginx só herda `add_header` do `server` em `location` que não declara nenhum, e todas declaravam `Cache-Control`. Agora cada `location` inclui `frontend/nginx/security-headers.conf`.
-- **IP do cliente confiável:** o backend não publica porta no host, o frontend usa `/api` na mesma origem e o nginx **sobrescreve** `X-Forwarded-For` com o endereço do par que conectou. Antes, o navegador falava direto com a porta 8080 e podia forjar o cabeçalho para escapar do rate limit e falsificar o IP da auditoria.
-- **Depósito:** só ADMIN credita carteiras, a menos que `DEPOSIT_SELF_SERVICE_ENABLED=true` (demonstração). Não há gateway de pagamento por trás do endpoint.
-- **Seeder:** as senhas públicas (`Admin@123`/`User@123`) só existem no profile `dev`; nos demais, senha configurada ou aleatória (impressa uma vez).
-- **Força bruta:** além do limite por IP, cada conta tem bloqueio temporário progressivo (HTTP 429), e os endpoints financeiros têm limite por usuário. O bloqueio é temporário e **não** usa `accountNonLocked`, então quem só conhece o e-mail da vítima atrasa o próximo login dela, mas não a desconecta nem desativa a conta.
-- **Tokens revogados:** tabela `revoked_tokens` (migration `V12`); o logout continua valendo após reiniciar o backend.
-- **Ciclo de vida da carteira:** `ACTIVE` ↔ `BLOCKED`; `CLOSED` é terminal (não pode ser bloqueada nem reativada). As regras ficam na entidade `Wallet`.
-- **Moeda:** enum `Currency` (hoje só `BRL`) gravado por nome, mais `CHECK` no banco (migration `V15`). Para suportar outra moeda, acrescente-a ao enum **e** amplie o `CHECK` numa nova migration.
-- **Flyway:** `baseline-on-migrate` só no profile `dev`. Em produção, apontar a aplicação para um banco não vazio que o Flyway nunca gerenciou falha na subida, em vez de "baselinar" e pular as migrations existentes. Bancos já gerenciados pelo Flyway não são afetados.
-- **Swagger:** desligado por padrão (`SWAGGER_ENABLED=true` ou profile `dev` para ligar).
-- **HTTPS:** perfil opcional `tls` do Compose (Caddy) com `Strict-Transport-Security`.
-- **Valores monetários:** `@Digits(integer = 17, fraction = 2)` nos DTOs de depósito, saque e transferência; antes, `10.999` era aceito e o banco arredondava, divergindo do saldo em memória.
-- **E-mail e documento:** cadastro normaliza o e-mail para minúsculas e a migration `V10` cria índice único em `lower(email)` (falha se já existirem contas que diferem só pela caixa: unifique-as antes). `documentNumber` passa por validação real de CPF/CNPJ (`ValidationUtil`), também no frontend.
-- **Sessão x conta desativada:** o filtro JWT recusa tokens de contas desativadas, bloqueadas ou expiradas.
-- **Versões alinhadas:** imagens Docker usam Java 21 e Node 22 (o Node 20 chegou ao fim da vida em abril de 2026), as mesmas versões do CI.
-- **Imagens reproduzíveis:** todas as imagens base (Maven, Temurin, Node, nginx, PostgreSQL, Redis, Caddy) são fixadas por `tag@sha256`. O Dependabot (`docker` e `docker-compose`) propõe a atualização de tag e digest juntos; o `apk upgrade` no build continua trazendo correções do Alpine.
-- **Contêineres sem root:** backend e frontend (nginx oficial, fixado por digest, rodando como usuário `nginx` na porta 8080) e Redis rodam sem privilégios, com `cap_drop: ALL` e `no-new-privileges`.
-- **Frontend:** cliente HTTP único (`services/api.js`) sem nenhum token no JavaScript: envia os cookies, devolve o token CSRF e, ao receber `401`, faz **um** refresh compartilhado entre requisições simultâneas (e serializado entre abas com Web Locks, porque o refresh token é de uso único) e repete a requisição; o logout limpa a sessão local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
-- **Frontend (valores e idioma):** o valor da transferência sai do formulário como **string decimal** (`"1250.50"`, normalizada em `utils/money.ts`) e nunca passa por `parseFloat`; o Jackson converte direto para `BigDecimal`, e o backend continua validando duas casas. A interface usa um único idioma (pt-BR), com todos os textos em `frontend/src/i18n/pt-BR.ts`. As mensagens de erro vindas da API (`message` das respostas 4xx) continuam no idioma do backend.
-- **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
-- **Dependabot** semanal (Maven/npm) e mensal (Docker/Compose/Actions), e job de build das imagens Docker no CI.
-- **Análise no CI:** Trivy (dependências, segredos e imagens), **CodeQL** (Java e JavaScript, workflow `codeql.yml`; desative o "default setup" do CodeQL nas configurações do repositório, senão o GitHub recusa os resultados), `npm audit` das dependências de produção e **SBOM CycloneDX** do código e das duas imagens, publicado como artefato do build.
-- [x] Histórico de transações com filtros no servidor (tipo, status, período, busca), sinal +/- conforme o lado da carteira e botão de reversão na interface.
