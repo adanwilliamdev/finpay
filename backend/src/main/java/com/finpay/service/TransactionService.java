@@ -272,7 +272,7 @@ public class TransactionService {
         try {
             requireActive(sourceWallet, "Source wallet is not active");
             requireActive(destinationWallet, "Destination wallet is not active");
-            if (!sourceWallet.getCurrency().equals(destinationWallet.getCurrency())) {
+            if (sourceWallet.getCurrency() != destinationWallet.getCurrency()) {
                 throw new CurrencyMismatchException(
                         "Cannot transfer between wallets with different currencies: " +
                                 sourceWallet.getCurrency() + " -> " + destinationWallet.getCurrency());
@@ -683,7 +683,7 @@ public class TransactionService {
                 .type(transaction.getType().name())
                 .status(transaction.getStatus().name())
                 .description(transaction.getDescription())
-                .currency(transaction.getCurrency())
+                .currency(transaction.getCurrency().name())
                 .sourceWalletId(transaction.getSourceWallet() != null ?
                         transaction.getSourceWallet().getId() : null)
                 .destinationWalletId(transaction.getDestinationWallet() != null ?
