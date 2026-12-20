@@ -62,6 +62,11 @@ O projeto foi desenvolvido com atenção especial à **integridade dos dados fin
 | Tecnologia | Utilização |
 |---|---|
 | React 18 | Biblioteca de interface |
+| Vite | Build e servidor de desenvolvimento (substitui o Create React App) |
+| TypeScript | Módulos críticos tipados (`services`, `utils`, contexto de autenticação e hooks) |
+| react-i18next | Textos da interface centralizados em `src/i18n/pt-BR.ts` |
+| Vitest + Testing Library | Testes unitários e de componentes |
+| Playwright | Testes e2e (login → transferir → reverter) |
 | Material UI | Componentes visuais |
 | React Router | Navegação |
 | Recharts | Gráficos e indicadores |
@@ -296,15 +301,19 @@ finpay/
 │   └── pom.xml
 │
 ├── frontend/
-│   ├── public/
+│   ├── e2e/                        # testes Playwright (stack real via Docker Compose)
 │   ├── src/
 │   │   ├── components/
 │   │   ├── context/
 │   │   ├── hooks/
+│   │   ├── i18n/                   # textos da interface (pt-BR)
 │   │   ├── services/
 │   │   └── utils/
+│   ├── index.html
+│   ├── vite.config.ts
 │   └── package.json
 │
+├── scripts/tls-smoke.sh            # smoke test do perfil `tls` (Caddy)
 ├── .github/workflows/ci.yml
 ├── .env.example
 └── docker-compose.yml
@@ -373,7 +382,7 @@ docker compose up -d --build
 docker compose --profile tls up -d --build
 ```
 
-O Caddy termina o TLS (certificados automáticos para um domínio público), envia `Strict-Transport-Security` e encaminha `/api` ao backend e o resto ao frontend. Esse perfil **não é exercitado pelo CI**: revise antes de usar em produção.
+O Caddy termina o TLS (certificados automáticos para um domínio público), envia `Strict-Transport-Security` e encaminha `/api` ao backend e o resto ao frontend. O CI sobe esse perfil e roda `scripts/tls-smoke.sh` (HTTPS responde, HTTP redireciona, `Strict-Transport-Security` e CSP chegam ao navegador, SPA e API são roteados, `/api/actuator/prometheus` retorna 404). O teste usa a CA interna do Caddy (`localhost`); a emissão de certificados para um domínio público continua sendo responsabilidade de quem faz o deploy.
 
 ### 💻 Executando localmente
 
@@ -418,7 +427,7 @@ npm install
 npm start
 ```
 
-O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor do CRA encaminha essas chamadas para `http://localhost:8080` (campo `proxy` do `package.json`), então não há CORS nem URL do backend embutida no bundle.
+O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor do Vite (`http://localhost:3000`) encaminha essas chamadas para `http://localhost:8080` (`server.proxy` em `vite.config.ts`; use `VITE_DEV_API_TARGET` para apontar para outro backend), então não há CORS nem URL do backend embutida no bundle. A variável de build é `VITE_API_URL` (padrão `/api`).
 
 ---
 
@@ -568,12 +577,38 @@ Os **testes de integração usam PostgreSQL real via Testcontainers**, então pr
 
 ```bash
 cd frontend
-npm test -- --watchAll=false
+npm run lint            # ESLint, zero warnings (o CI falha com qualquer aviso)
+npm run typecheck       # tsc --noEmit
+npm test                # Vitest
+npm run test:coverage   # com piso de cobertura (vite.config.ts)
 ```
+
+Testes e2e (Playwright) rodam contra a stack real, então exercitam cookies `HttpOnly`, CSRF e o refresh de sessão de verdade:
+
+```bash
+# na raiz: SEED_DEMO_USERS=true e SEED_USER_PASSWORD definidos no .env
+docker compose up -d --build --wait
+cd frontend
+npx playwright install chromium
+E2E_USER_PASSWORD=<SEED_USER_PASSWORD> npm run e2e
+```
+
+### Qualidade no backend
+
+`mvn verify` executa, além dos testes:
+
+- **JaCoCo**: falha se qualquer pacote `com.finpay.service` ou `com.finpay.security*` ficar abaixo de 70% de cobertura de linhas ou 55% de ramos (`jacoco.line.minimum` / `jacoco.branch.minimum` no `pom.xml`). O relatório fica em `backend/target/site/jacoco`.
+- **SpotBugs** (limiar `High`, `spotbugs-exclude.xml` com as exclusões justificadas).
 
 ### CI
 
-O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Testcontainers), os testes do frontend e o build do frontend a cada push e pull request.
+O workflow `.github/workflows/ci.yml` roda, a cada push e pull request:
+
+- **backend**: build, testes (Docker/Testcontainers), gate de cobertura (JaCoCo) e SpotBugs;
+- **frontend**: ESLint com `--max-warnings 0`, `tsc`, testes com cobertura e build;
+- **e2e**: Playwright contra o `docker compose` real;
+- **tls-smoke**: perfil `tls` (Caddy) com `scripts/tls-smoke.sh`;
+- **docker** e **security** (Trivy, SBOM) como antes.
 
 ---
 
@@ -591,7 +626,8 @@ O workflow `.github/workflows/ci.yml` roda os testes do backend (com Docker/Test
 - [x] Token de acesso em cookie `HttpOnly` + CSRF (o JWT não fica mais no `localStorage`).
 - [x] Imagens Docker fixadas por digest (Dependabot atualiza tag e digest), CodeQL, SBOM (CycloneDX) e `npm audit` no CI.
 - [x] Observabilidade: métricas Micrometer/Prometheus, logs JSON com correlation ID (propagado para `audit_logs`) e alertas.
-- [ ] Migrar o frontend do Create React App (descontinuado) para Vite.
+- [x] Migrar o frontend do Create React App (descontinuado) para Vite, com TypeScript nos módulos críticos e textos centralizados em pt-BR (react-i18next).
+- [x] Gate de cobertura (JaCoCo), SpotBugs, ESLint sem avisos, testes e2e (Playwright) e smoke test do perfil `tls` no CI.
 - [ ] Deploy automatizado (CD).
 - [ ] Integração com serviços externos de pagamento.
 - [ ] Notificações de movimentações financeiras.
@@ -665,6 +701,7 @@ Este projeto está licenciado sob a **MIT License**.
 - **Imagens reproduzíveis:** todas as imagens base (Maven, Temurin, Node, nginx, PostgreSQL, Redis, Caddy) são fixadas por `tag@sha256`. O Dependabot (`docker` e `docker-compose`) propõe a atualização de tag e digest juntos; o `apk upgrade` no build continua trazendo correções do Alpine.
 - **Contêineres sem root:** backend e frontend (nginx oficial, fixado por digest, rodando como usuário `nginx` na porta 8080) e Redis rodam sem privilégios, com `cap_drop: ALL` e `no-new-privileges`.
 - **Frontend:** cliente HTTP único (`services/api.js`) sem nenhum token no JavaScript: envia os cookies, devolve o token CSRF e, ao receber `401`, faz **um** refresh compartilhado entre requisições simultâneas (e serializado entre abas com Web Locks, porque o refresh token é de uso único) e repete a requisição; o logout limpa a sessão local mesmo se a API estiver fora do ar; o campo de destino da transferência é o *número* da carteira.
+- **Frontend (valores e idioma):** o valor da transferência sai do formulário como **string decimal** (`"1250.50"`, normalizada em `utils/money.ts`) e nunca passa por `parseFloat`; o Jackson converte direto para `BigDecimal`, e o backend continua validando duas casas. A interface usa um único idioma (pt-BR), com todos os textos em `frontend/src/i18n/pt-BR.ts`. As mensagens de erro vindas da API (`message` das respostas 4xx) continuam no idioma do backend.
 - **Frontend (senha):** senha errada no login não é mais tratada como "sessão expirada" (sem recarregar a página).
 - **Dependabot** semanal (Maven/npm) e mensal (Docker/Compose/Actions), e job de build das imagens Docker no CI.
 - **Análise no CI:** Trivy (dependências, segredos e imagens), **CodeQL** (Java e JavaScript, workflow `codeql.yml`; desative o "default setup" do CodeQL nas configurações do repositório, senão o GitHub recusa os resultados), `npm audit` das dependências de produção e **SBOM CycloneDX** do código e das duas imagens, publicado como artefato do build.
