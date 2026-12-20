@@ -21,8 +21,8 @@ public final class TransactionSpecifications {
 
     /**
      * Same visibility rule as {@link TransactionRepository#findByWalletId}: the wallet sees
-     * everything it sent, and what it received except FAILED attempts (the recipient of a
-     * transfer that never happened must not see it, nor the reason it was rejected).
+     * everything it sent, and what it received except FAILED attempts (legacy rows: the
+     * recipient of a transfer that never happened must not see it, nor the reason it was rejected).
      */
     public static Specification<Transaction> visibleInHistoryOf(String walletId) {
         return (root, query, cb) -> cb.or(
