@@ -8,6 +8,7 @@ import com.finpay.dto.response.TransactionResponse;
 import com.finpay.entity.Transaction.TransactionStatus;
 import com.finpay.entity.Transaction.TransactionType;
 import com.finpay.exception.InsufficientBalanceException;
+import com.finpay.entity.Transaction;
 import com.finpay.repository.TransactionRepository;
 import com.finpay.repository.UserRepository;
 import com.finpay.repository.WalletRepository;
@@ -90,19 +91,19 @@ class TransactionHistoryFilterTest extends AbstractPostgresIntegrationTest {
         deposit(admin, alice, "500.00", "salary december");
         withdraw(alice, "20.00", "coffee beans");
         transfer(alice, bob, "100.00", "rent 100%_share");
-        // Rejected for lack of funds: recorded as FAILED on the sender's side only.
+        // Rejected for lack of funds: audited, but it is not a ledger row, so not in the history.
         assertThatThrownBy(() -> transfer(alice, bob, "9999.00", "too much"))
                 .isInstanceOf(InsufficientBalanceException.class);
 
-        assertThat(history(alice, TransactionFilter.none()).getTotalElements()).isEqualTo(4);
+        assertThat(history(alice, TransactionFilter.none()).getTotalElements()).isEqualTo(3);
 
         assertThat(history(alice, new TransactionFilter(TransactionType.DEPOSIT, null, null, null, null))
                 .getContent()).extracting(TransactionResponse::getDescription).containsExactly("salary december");
 
-        // The ledger prefixes the reason to the original description of a rejected attempt.
+        // The status filter still works (FAILED rows written by earlier versions exist), and the
+        // rejected attempt above is not among them.
         assertThat(history(alice, new TransactionFilter(null, TransactionStatus.FAILED, null, null, null))
-                .getContent()).extracting(TransactionResponse::getDescription)
-                .singleElement().asString().contains("Insufficient balance").endsWith("too much");
+                .getTotalElements()).isZero();
 
         // Case-insensitive "contains" on the description...
         assertThat(history(alice, new TransactionFilter(null, null, null, null, "COFFEE"))
@@ -116,15 +117,31 @@ class TransactionHistoryFilterTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void recipientNeverSeesFailedAttemptsEvenWhenFiltering() throws Exception {
+    void recipientNeverSeesLegacyFailedAttemptsEvenWhenFiltering() throws Exception {
         Account admin = fixtures.createAdmin();
         Account alice = fixtures.createAccount("0.00");
         Account bob = fixtures.createAccount("0.00");
 
         deposit(admin, alice, "50.00", "seed");
-        assertThatThrownBy(() -> transfer(alice, bob, "9999.00", "never happened"))
-                .isInstanceOf(InsufficientBalanceException.class);
+        // New rejections are not ledger rows any more, but databases created before that change
+        // still hold FAILED rows: write one the way the old code did.
+        transactionRepository.save(Transaction.builder()
+                .transactionId("TXN-LEGACY-" + System.nanoTime())
+                .amount(new BigDecimal("9999.00"))
+                .type(TransactionType.TRANSFER)
+                .status(TransactionStatus.FAILED)
+                .description("Failed: Insufficient balance - never happened")
+                .sourceWallet(alice.wallet())
+                .destinationWallet(bob.wallet())
+                .balanceBefore(new BigDecimal("50.00"))
+                .balanceAfter(new BigDecimal("50.00"))
+                .ipAddress("127.0.0.1")
+                .userAgent("legacy")
+                .build());
 
+        // The sender still sees it; the recipient never does.
+        assertThat(history(alice, new TransactionFilter(null, TransactionStatus.FAILED, null, null, null))
+                .getTotalElements()).isEqualTo(1);
         assertThat(history(bob, TransactionFilter.none()).getTotalElements()).isZero();
         assertThat(history(bob, new TransactionFilter(null, TransactionStatus.FAILED, null, null, null))
                 .getTotalElements()).isZero();
