@@ -138,10 +138,60 @@ services:
     networks:
       - finpay-network
 
+  # Optional metrics + alerting. Start with:  docker compose --profile monitoring up -d
+  # Prometheus scrapes the backend (/api/actuator/prometheus) over the compose network and evaluates
+  # monitoring/alerts/finpay-alerts.yml; Alertmanager receives the alerts (see monitoring/alertmanager.yml
+  # to add Slack/e-mail/webhook). Both UIs listen on loopback only. Images are pinned by tag, not by
+  # digest like the services above: pin their digests too before relying on this in production.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: finpay-prometheus
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts:/etc/prometheus/alerts:ro
+      - prometheus_data:/prometheus
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - finpay-network
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: finpay-alertmanager
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    networks:
+      - finpay-network
+
 volumes:
   postgres_data:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  alertmanager_data:
 
 networks:
   finpay-network:
