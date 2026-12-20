@@ -29,7 +29,9 @@ spring:
 
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    # No baseline-on-migrate: pointing the app at a NON-EMPTY database that Flyway never managed
+    # must fail loudly instead of silently "baselining" and skipping the existing migrations.
+    # (Only the "dev" profile turns it on, for convenience with a hand-made local database.)
     locations: classpath:db/migration
 
   data:
