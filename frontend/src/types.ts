@@ -1,0 +1,80 @@
+// Shapes of the API payloads the frontend relies on. Money amounts that the backend serialises
+// as BigDecimal arrive as JSON numbers, but amounts SENT to the API are decimal strings (see
+// utils/money.ts) so no binary floating point ever touches a monetary value on the way out.
+
+export type Role = 'USER' | 'ADMIN';
+
+export interface SessionUser {
+  userId: string;
+  email: string;
+  fullName: string;
+  role: Role;
+}
+
+/** Response of login / register / me. */
+export type AuthResponse = SessionUser & Record<string, unknown>;
+
+export interface RegisterPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  documentNumber?: string;
+}
+
+export interface Wallet {
+  id: string;
+  walletNumber: string;
+  balance: number | string;
+  currency: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface BalanceSummary {
+  totalBalance: number;
+  totalDeposits: number;
+  totalWithdrawals: number;
+  totalTransactions: number;
+}
+
+export type TransactionType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER' | 'REVERSAL';
+export type TransactionStatus = 'COMPLETED' | 'PENDING' | 'FAILED' | 'REVERSED';
+
+export interface Transaction {
+  id: string;
+  transactionId: string;
+  type: TransactionType;
+  status: TransactionStatus;
+  amount: number | string;
+  description?: string | null;
+  sourceWalletId?: string | null;
+  destinationWalletId?: string | null;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  content: T[];
+  totalElements: number;
+}
+
+export interface TransactionFilters {
+  type?: string;
+  status?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+}
+
+/** `amount` is a decimal string with exactly two fraction digits, e.g. "1250.50". */
+export interface MoneyMovementPayload {
+  amount: string;
+  description?: string;
+}
+
+export interface TransferPayload extends MoneyMovementPayload {
+  sourceWalletId: string;
+  destinationWalletId: string;
+}
+
+export type DepositPayload = MoneyMovementPayload & { destinationWalletId: string };
+export type WithdrawPayload = MoneyMovementPayload & { sourceWalletId: string };
