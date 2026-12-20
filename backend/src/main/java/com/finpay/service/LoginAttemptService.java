@@ -1,6 +1,7 @@
 package com.finpay.service;
 
 import com.finpay.exception.AccountTemporarilyLockedException;
+import com.finpay.observability.FinpayMetrics;
 import com.finpay.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +40,7 @@ public class LoginAttemptService {
 
     private final UserRepository userRepository;
     private final Clock clock;
+    private final FinpayMetrics metrics;
     private final int maxFailures;
     private final Duration baseLock;
     private final Duration maxLock;
@@ -46,6 +48,7 @@ public class LoginAttemptService {
 
     public LoginAttemptService(UserRepository userRepository,
                                Clock clock,
+                               FinpayMetrics metrics,
                                @Value("${finpay.login-lockout.max-failures:5}") int maxFailures,
                                @Value("${finpay.login-lockout.base-seconds:30}") long baseSeconds,
                                @Value("${finpay.login-lockout.max-seconds:1800}") long maxSeconds,
@@ -55,6 +58,7 @@ public class LoginAttemptService {
         }
         this.userRepository = userRepository;
         this.clock = clock;
+        this.metrics = metrics;
         this.maxFailures = maxFailures;
         this.baseLock = Duration.ofSeconds(Math.max(1, baseSeconds));
         this.maxLock = Duration.ofSeconds(Math.max(1, maxSeconds));
@@ -98,6 +102,7 @@ public class LoginAttemptService {
                 if (user.getLockoutUntil() == null || until.isAfter(user.getLockoutUntil())) {
                     user.setLockoutUntil(until);
                 }
+                metrics.accountLockout();
                 log.warn("Account {} locked for {}s after {} consecutive failed logins",
                         user.getId(), lock.getSeconds(), attempts);
             }
