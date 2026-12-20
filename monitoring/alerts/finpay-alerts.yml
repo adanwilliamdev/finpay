@@ -1,0 +1,93 @@
+# Alert rules for FinPay. Metric definitions: backend/.../observability/FinpayMetrics.java.
+# Thresholds are starting points for a small deployment: tune them to your real traffic.
+groups:
+  - name: finpay-security
+    rules:
+      # Refresh tokens are single use. Presenting a used one again means a copy of it exists
+      # somewhere (theft, or a client bug). The backend already revoked that session; this alert
+      # makes sure a human looks at it. Any occurrence pages: there is no "normal" rate.
+      - alert: FinpayRefreshTokenReuseDetected
+        expr: sum(increase(finpay_auth_refresh_token_reuse_detected_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Refresh token reuse detected"
+          description: >-
+            {{ $value | printf "%.0f" }} reuse(s) of an already-used refresh token in the last 5 minutes.
+            The affected session(s) were revoked. Find the user and IP in the logs:
+            search for "refresh token reuse detected" (JSON field message) and follow its correlationId
+            into audit_logs.correlation_id.
+
+      # Many accounts locking out at once is what credential stuffing / password spraying looks like.
+      - alert: FinpayAccountLockoutSpike
+        expr: sum(increase(finpay_auth_lockouts_total[10m])) >= 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spike of account lockouts"
+          description: >-
+            {{ $value | printf "%.0f" }} account lockouts in the last 10 minutes
+            (finpay.login-lockout.max-failures consecutive wrong passwords each).
+
+  - name: finpay-ledger
+    rules:
+      # Absolute number of rejected money movements (*_FAILED in the audit trail), all reasons.
+      - alert: FinpayRejectedTransactionsSpike
+        expr: sum(increase(finpay_transactions_rejected_total[5m])) >= 20
+        labels:
+          severity: warning
+        annotations:
+          summary: "Spike of rejected transactions"
+          description: >-
+            {{ $value | printf "%.0f" }} money movements were refused by a business rule in the last
+            5 minutes. Break it down by reason with:
+            sum by (type, reason) (increase(finpay_transactions_rejected_total[5m]))
+
+      # The same, relative to traffic: catches a systematic problem (e.g. every transfer failing with
+      # wallet_inactive after a bad deploy) even when absolute volume is low. Needs >= 10 rejections so a
+      # single failed attempt on a quiet system does not fire it.
+      - alert: FinpayRejectedTransactionsRatioHigh
+        expr: |
+          (
+            sum(increase(finpay_transactions_rejected_total[10m]))
+            /
+            clamp_min(
+              sum(increase(finpay_transactions_rejected_total[10m]))
+              + sum(increase(finpay_transactions_completed_total[10m])),
+              1
+            )
+          ) > 0.5
+          and
+          sum(increase(finpay_transactions_rejected_total[10m])) >= 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than half of the money movements are being rejected"
+          description: >-
+            {{ $value | humanizePercentage }} of deposits/withdrawals/transfers/reversals were rejected
+            over the last 10 minutes.
+
+      # Latency of the money endpoints, measured in the service layer (includes waiting for wallet row locks).
+      - alert: FinpayMoneyMovementSlow
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(finpay_money_movement_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency of money movements above 1s"
+          description: "p95 is {{ $value | humanizeDuration }} over the last 5 minutes."
+
+  - name: finpay-availability
+    rules:
+      - alert: FinpayBackendDown
+        expr: up{job="finpay-backend"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FinPay backend is not being scraped"
+          description: "Prometheus could not scrape {{ $labels.instance }} for 2 minutes."
