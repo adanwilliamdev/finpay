@@ -3,6 +3,7 @@ package com.finpay.service;
 import com.finpay.dto.request.LoginRequest;
 import com.finpay.dto.request.RegisterRequest;
 import com.finpay.dto.response.AuthResponse;
+import com.finpay.entity.Currency;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
 import com.finpay.exception.InvalidRefreshTokenException;
@@ -81,7 +82,7 @@ public class AuthService {
         Wallet wallet = Wallet.builder()
                 .walletNumber(generateWalletNumber())
                 .balance(BigDecimal.ZERO)
-                .currency("BRL")
+                .currency(Currency.BRL)
                 .status(Wallet.WalletStatus.ACTIVE)
                 .user(user)
                 .build();
