@@ -75,7 +75,7 @@ api.interceptors.response.use(
 
     try {
       await refreshSession();
-    } catch (refreshError) {
+    } catch {
       expireSession();
       return Promise.reject(error);
     }
