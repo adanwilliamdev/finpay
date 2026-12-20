@@ -1,0 +1,92 @@
+diff -ruN -x node_modules pa/a/backend/src/main/java/com/finpay/security/SecurityConfig.java pb/b/backend/src/main/java/com/finpay/security/SecurityConfig.java
+--- a/backend/src/main/java/com/finpay/security/SecurityConfig.java	2026-12-20 22:07:54.173284301 +0000
++++ b/backend/src/main/java/com/finpay/security/SecurityConfig.java	2026-12-20 22:07:54.177434438 +0000
+@@ -2,6 +2,7 @@
+ 
+ import com.finpay.security.ratelimit.RateLimitFilter;
+ import com.finpay.security.ratelimit.TransactionRateLimitFilter;
++import jakarta.servlet.DispatcherType;
+ import lombok.RequiredArgsConstructor;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.boot.web.servlet.FilterRegistrationBean;
+@@ -69,6 +70,15 @@
+                         .ignoringRequestMatchers(bearerRequests))
+                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                 .authorizeHttpRequests(auth -> auth
++                        // The servlet container answers a rejection made in the filter chain (a CSRF
++                        // denial, an exception that escaped) with sendError(), which it serves by
++                        // forwarding to /error: an ERROR dispatch that runs this chain AGAIN, now
++                        // without the JWT filter (it skips error dispatches) and therefore anonymous.
++                        // Requiring authentication there replaced the real status with an empty 401,
++                        // which also made the SPA run a pointless refresh and then drop the session.
++                        // /error only renders the status, reason phrase and path (no message, no
++                        // stack trace: see server.error.* in application.yml).
++                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                         // The swagger paths are only reachable when springdoc is enabled
+                         // (SWAGGER_ENABLED / dev profile); otherwise they simply 404.
+                         // /auth/me is deliberately NOT listed: it needs a valid session.
+diff -ruN -x node_modules pa/a/backend/src/test/java/com/finpay/service/AuthSessionApiTest.java pb/b/backend/src/test/java/com/finpay/service/AuthSessionApiTest.java
+--- a/backend/src/test/java/com/finpay/service/AuthSessionApiTest.java	2026-12-20 22:07:54.173960970 +0000
++++ b/backend/src/test/java/com/finpay/service/AuthSessionApiTest.java	2026-12-20 22:07:54.178107453 +0000
+@@ -4,6 +4,8 @@
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import com.finpay.security.AuthCookies;
+ import com.finpay.support.AbstractPostgresIntegrationTest;
++import jakarta.servlet.DispatcherType;
++import jakarta.servlet.RequestDispatcher;
+ import jakarta.servlet.http.Cookie;
+ import org.junit.jupiter.api.Test;
+ import org.springframework.beans.factory.annotation.Autowired;
+@@ -121,6 +123,31 @@
+         assertThat(xsrf.getPath()).isEqualTo("/");
+     }
+ 
++    /**
++     * MockMvc never forwards to /error, so the tests above see a CSRF denial as a plain 403. A real
++     * container answers sendError() with an ERROR dispatch to /error that runs the security chain
++     * again, anonymously. That page used to require authentication, which turned every rejection
++     * made in the filter chain (CSRF denial, escaped exception) into an empty 401. This simulates
++     * that second pass: the status the container is reporting must come through unchanged.
++     */
++    @Test
++    void errorDispatchReportsTheRealStatusInsteadOfAnEmpty401() throws Exception {
++        mockMvc.perform(get("/error")
++                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
++                        .requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/api/transactions/x/reverse")
++                        .with(request -> {
++                            request.setDispatcherType(DispatcherType.ERROR);
++                            return request;
++                        }))
++                .andExpect(status().isForbidden());
++    }
++
++    @Test
++    void errorPageIsNotReachableAsAnOrdinaryAnonymousRequest() throws Exception {
++        // Only the ERROR dispatch is open: a direct anonymous request to /error is still refused.
++        mockMvc.perform(get("/error")).andExpect(status().isUnauthorized());
++    }
++
+     @Test
+     void refreshRotatesTheRefreshCookie() throws Exception {
+         Signed signed = register();
+diff -ruN -x node_modules pa/a/frontend/e2e/transfer-and-reversal.spec.ts pb/b/frontend/e2e/transfer-and-reversal.spec.ts
+--- a/frontend/e2e/transfer-and-reversal.spec.ts	2026-12-20 22:07:54.174629109 +0000
++++ b/frontend/e2e/transfer-and-reversal.spec.ts	2026-12-20 22:07:54.178725578 +0000
+@@ -68,7 +68,16 @@
+   );
+   await row.getByRole('button', { name: 'Reverter' }).click();
+   const reversed = await reverseResponse;
+-  expect(reversed.status(), `POST ${reversed.url()} -> ${await reversed.text()}`).toBe(200);
++  // Everything needed to tell a CSRF denial, an expired session and a server error apart without
++  // re-running with a debugger: what the browser sent, and the correlation ID that finds the
++  // request in the backend logs (docker compose logs backend | grep <id>).
++  const sentHeaders = await reversed.request().allHeaders();
++  const diagnostics = [
++    `POST ${reversed.url()} -> ${reversed.status()} ${await reversed.text()}`,
++    `X-XSRF-TOKEN sent: ${'x-xsrf-token' in sentHeaders}`,
++    `X-Correlation-ID: ${reversed.headers()['x-correlation-id'] ?? '(none)'}`,
++  ].join('\n');
++  expect(reversed.status(), diagnostics).toBe(200);
+ 
+   await expect(row).toContainText('Revertida');
+   await expect(row.getByRole('button', { name: 'Reverter' })).toHaveCount(0);
