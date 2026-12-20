@@ -9,7 +9,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { Paper, Typography, Box } from '@mui/material';
+import { Typography, Box } from '@mui/material';
 import { formatCurrency } from '../../utils/currencyFormatter';
 
 const TransactionChart = ({ data }) => {
