@@ -1,0 +1,29 @@
+# Alertmanager for the "monitoring" compose profile (UI: http://localhost:9093, loopback only).
+#
+# Out of the box alerts are only shown in the Prometheus/Alertmanager UIs: the receiver below has no
+# integration. To get notified, add one to it, for example a webhook or Slack:
+#
+#   receivers:
+#     - name: default
+#       slack_configs:
+#         - api_url_file: /etc/alertmanager/slack_webhook_url   # mount the secret, do not commit it
+#           channel: "#finpay-alerts"
+#           send_resolved: true
+#
+# Reference: https://prometheus.io/docs/alerting/latest/configuration/
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Security alerts are never batched with the rest.
+    - matchers:
+        - severity = "critical"
+      receiver: default
+      group_wait: 0s
+      repeat_interval: 1h
+
+receivers:
+  - name: default
