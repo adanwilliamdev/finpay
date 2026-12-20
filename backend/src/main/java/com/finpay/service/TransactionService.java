@@ -15,11 +15,13 @@ import com.finpay.exception.InsufficientBalanceException;
 import com.finpay.exception.ReversalNotAllowedException;
 import com.finpay.exception.TransactionNotFoundException;
 import com.finpay.exception.WalletNotFoundException;
+import com.finpay.observability.FinpayMetrics;
 import com.finpay.repository.TransactionRepository;
 import com.finpay.repository.TransactionSpecifications;
 import com.finpay.repository.WalletRepository;
 import com.finpay.security.SecurityUtil;
 import com.finpay.util.RequestUtil;
+import io.micrometer.core.instrument.Timer;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +34,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -60,6 +64,7 @@ public class TransactionService {
     private final IdempotencyService idempotencyService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final FinpayMetrics metrics;
 
     /** How long after a transfer/withdrawal its sender may still reverse it without an admin. */
     @Value("${finpay.reversal.user-window-minutes:30}")
@@ -95,7 +100,7 @@ public class TransactionService {
         log.info("Processing deposit of {} to wallet: {}", request.getAmount(), request.getWalletId());
         String hash = IdempotencyService.hash("DEPOSIT", request.getWalletId(),
                 canonical(request.getAmount()), nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
+        return executeMoneyMovement(TransactionType.DEPOSIT, idempotencyService.normalize(idempotencyKey), hash,
                 () -> doDeposit(request, httpRequest));
     }
 
@@ -107,7 +112,7 @@ public class TransactionService {
         log.info("Processing withdrawal of {} from wallet: {}", request.getAmount(), request.getWalletId());
         String hash = IdempotencyService.hash("WITHDRAWAL", request.getWalletId(),
                 canonical(request.getAmount()), nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
+        return executeMoneyMovement(TransactionType.WITHDRAWAL, idempotencyService.normalize(idempotencyKey), hash,
                 () -> doWithdraw(request, httpRequest));
     }
 
@@ -121,7 +126,7 @@ public class TransactionService {
         String hash = IdempotencyService.hash("TRANSFER", request.getSourceWalletId(),
                 request.getDestinationWalletId(), canonical(request.getAmount()),
                 nullToEmpty(request.getDescription()));
-        return executeMoneyMovement(idempotencyService.normalize(idempotencyKey), hash,
+        return executeMoneyMovement(TransactionType.TRANSFER, idempotencyService.normalize(idempotencyKey), hash,
                 () -> doTransfer(request, httpRequest));
     }
 
@@ -136,44 +141,59 @@ public class TransactionService {
      *       then hits the unique constraint, rolls back, and returns the winner's result.</li>
      * </ul>
      */
-    private TransactionResponse executeMoneyMovement(String key, String requestHash,
+    private TransactionResponse executeMoneyMovement(TransactionType type, String key, String requestHash,
                                                      Supplier<TransactionResponse> operation) {
-        if (key != null) {
-            Optional<TransactionResponse> replay = findReplay(key, requestHash);
-            if (replay.isPresent()) {
-                log.info("Idempotent replay for key {}: returning stored result", key);
-                return replay.get();
-            }
-        }
-
+        Timer.Sample sample = metrics.startTimer();
+        String outcome = FinpayMetrics.OUTCOME_ERROR;
         try {
-            return transactionTemplate.execute(status -> {
-                TransactionResponse response = operation.get();
-                if (key != null) {
-                    idempotencyService.remember(key, requestHash, response.getId());
+            if (key != null) {
+                Optional<TransactionResponse> replay = findReplay(key, requestHash);
+                if (replay.isPresent()) {
+                    log.info("Idempotent replay for key {}: returning stored result", key);
+                    outcome = FinpayMetrics.OUTCOME_REPLAYED;
+                    return replay.get();
                 }
+            }
+
+            try {
+                TransactionResponse response = transactionTemplate.execute(status -> {
+                    TransactionResponse created = operation.get();
+                    if (key != null) {
+                        idempotencyService.remember(key, requestHash, created.getId());
+                    }
+                    return created;
+                });
+                // Counted after the commit: a movement that rolled back must not show up as completed.
+                outcome = FinpayMetrics.OUTCOME_COMPLETED;
+                metrics.transactionCompleted(type.name());
                 return response;
-            });
-        } catch (RejectedOperationException rejected) {
-            // A concurrent duplicate may have succeeded first and changed the balance under us:
-            // the client must then see that success, not an "insufficient balance" error.
-            if (key != null) {
-                Optional<TransactionResponse> replay = findReplay(key, requestHash);
-                if (replay.isPresent()) {
-                    return replay.get();
+            } catch (RejectedOperationException rejected) {
+                // A concurrent duplicate may have succeeded first and changed the balance under us:
+                // the client must then see that success, not an "insufficient balance" error.
+                if (key != null) {
+                    Optional<TransactionResponse> replay = findReplay(key, requestHash);
+                    if (replay.isPresent()) {
+                        outcome = FinpayMetrics.OUTCOME_REPLAYED;
+                        return replay.get();
+                    }
                 }
-            }
-            recordRejection(rejected);
-            throw rejected.getReason();
-        } catch (DataIntegrityViolationException duplicate) {
-            // Lost the race on the idempotency unique constraint: our movement was rolled back.
-            if (key != null) {
-                Optional<TransactionResponse> replay = findReplay(key, requestHash);
-                if (replay.isPresent()) {
-                    return replay.get();
+                outcome = FinpayMetrics.OUTCOME_REJECTED;
+                metrics.transactionRejected(type.name(), FinpayMetrics.rejectionReason(rejected.getReason()));
+                recordRejection(rejected);
+                throw rejected.getReason();
+            } catch (DataIntegrityViolationException duplicate) {
+                // Lost the race on the idempotency unique constraint: our movement was rolled back.
+                if (key != null) {
+                    Optional<TransactionResponse> replay = findReplay(key, requestHash);
+                    if (replay.isPresent()) {
+                        outcome = FinpayMetrics.OUTCOME_REPLAYED;
+                        return replay.get();
+                    }
                 }
+                throw duplicate;
             }
-            throw duplicate;
+        } finally {
+            metrics.stopMoneyTimer(sample, type.name(), outcome);
         }
     }
 
@@ -473,6 +493,38 @@ public class TransactionService {
      */
     @Transactional
     public TransactionResponse reverseTransaction(String transactionId, HttpServletRequest httpRequest) {
+        Timer.Sample sample = metrics.startTimer();
+        String outcome = FinpayMetrics.OUTCOME_ERROR;
+        try {
+            TransactionResponse response = doReverseTransaction(transactionId, httpRequest);
+            outcome = FinpayMetrics.OUTCOME_COMPLETED;
+            // This method runs inside the caller-managed transaction, so count once it has committed.
+            afterCommit(() -> metrics.transactionCompleted("REVERSAL"));
+            return response;
+        } catch (ReversalNotAllowedException rejected) {
+            outcome = FinpayMetrics.OUTCOME_REJECTED;
+            metrics.transactionRejected("REVERSAL", FinpayMetrics.REASON_REVERSAL_NOT_ALLOWED);
+            throw rejected;
+        } finally {
+            // Measures the work, not the commit itself (which happens after this method returns).
+            metrics.stopMoneyTimer(sample, "REVERSAL", outcome);
+        }
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    private TransactionResponse doReverseTransaction(String transactionId, HttpServletRequest httpRequest) {
         log.info("Reversing transaction: {}", transactionId);
 
         Transaction original = transactionRepository.findByIdWithLock(transactionId)
