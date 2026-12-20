@@ -56,7 +56,7 @@ class WalletTest {
     void builderUsesFieldDefaults() {
         Wallet wallet = Wallet.builder().walletNumber("WT00000002").build();
         assertThat(wallet.getBalance()).isEqualByComparingTo("0");
-        assertThat(wallet.getCurrency()).isEqualTo("BRL");
+        assertThat(wallet.getCurrency()).isEqualTo(Currency.BRL);
         assertThat(wallet.getStatus()).isEqualTo(Wallet.WalletStatus.ACTIVE);
     }
 
@@ -71,5 +71,40 @@ class WalletTest {
         assertThat(user.hashCode()).isEqualTo(user.hashCode());
         assertThat(wallet).isEqualTo(Wallet.builder().id("w1").walletNumber("OTHER").build());
         assertThat(wallet).isNotEqualTo(Wallet.builder().id("w2").walletNumber("WT00000003").build());
+    }
+
+    // ---- Lifecycle: ACTIVE <-> BLOCKED, CLOSED is terminal ----
+
+    @Test
+    void activeWalletCanBeBlockedAndThenActivatedAgain() {
+        Wallet wallet = Wallet.builder().walletNumber("WT00000004").build();
+
+        wallet.block();
+        assertThat(wallet.getStatus()).isEqualTo(Wallet.WalletStatus.BLOCKED);
+
+        wallet.activate();
+        assertThat(wallet.getStatus()).isEqualTo(Wallet.WalletStatus.ACTIVE);
+    }
+
+    @Test
+    void blockingABlockedWalletOrActivatingAnActiveOneIsRejected() {
+        Wallet active = Wallet.builder().walletNumber("WT00000005").build();
+        assertThatThrownBy(active::activate)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already active");
+
+        Wallet blocked = Wallet.builder().walletNumber("WT00000006").status(Wallet.WalletStatus.BLOCKED).build();
+        assertThatThrownBy(blocked::block)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already blocked");
+    }
+
+    @Test
+    void closedWalletCanNeitherBeBlockedNorReactivated() {
+        Wallet closed = Wallet.builder().walletNumber("WT00000007").status(Wallet.WalletStatus.CLOSED).build();
+
+        assertThatThrownBy(closed::block)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
+        assertThatThrownBy(closed::activate)
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("closed");
+        assertThat(closed.getStatus()).isEqualTo(Wallet.WalletStatus.CLOSED);
     }
 }
