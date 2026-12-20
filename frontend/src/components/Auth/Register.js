@@ -12,9 +12,6 @@ import {
   Alert,
   InputAdornment,
   IconButton,
-  Stepper,
-  Step,
-  StepLabel,
 } from '@mui/material';
 import { Visibility, VisibilityOff } from '@mui/icons-material';
 import { useForm } from 'react-hook-form';
@@ -43,16 +40,15 @@ const Register = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
-  const [activeStep, setActiveStep] = useState(0);
 
-  const { register, handleSubmit, formState: { errors, isSubmitting }, watch } = useForm({
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({
     resolver: yupResolver(schema),
   });
 
   const onSubmit = async (data) => {
     try {
       setError('');
-      const { confirmPassword, ...userData } = data;
+      const { confirmPassword: _confirmPassword, ...userData } = data;
       // The document is optional: omit it instead of sending an empty string (the API validates the format).
       await registerUser({ ...userData, documentNumber: userData.documentNumber || undefined });
       toast.success('Registration successful!');
