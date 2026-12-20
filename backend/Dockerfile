@@ -55,6 +55,10 @@ EXPOSE 8080
 # Size the heap from the container limit instead of the host's RAM.
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 
+# One JSON object per log line (with correlationId / userId), for log collectors. Spring Boot reads this as
+# logging.structured.format.console; use "ecs" for Elastic Common Schema. Local runs keep plain-text logs.
+ENV LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
+
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
   CMD wget -qO- "http://localhost:${PORT:-8080}/api/actuator/health" | grep -q '"status":"UP"' || exit 1
 
