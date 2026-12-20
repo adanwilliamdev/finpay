@@ -99,6 +99,45 @@ describe('api client', () => {
     expect(expired).not.toHaveBeenCalled();
   });
 
+  describe('CSRF cookie guard', () => {
+    const clearXsrfCookie = () => {
+      document.cookie = 'XSRF-TOKEN=; Max-Age=0; Path=/';
+    };
+    afterEach(clearXsrfCookie);
+
+    it('fetches the XSRF cookie before a write that would go out without it', async () => {
+      clearXsrfCookie();
+      const calls = installServer((config) => {
+        if (config.url === '/actuator/health') document.cookie = 'XSRF-TOKEN=abc; Path=/';
+        return { data: {} };
+      });
+
+      await api.post('/transactions/1/reverse');
+
+      expect(urls(calls)).toEqual(['get /actuator/health', 'post /transactions/1/reverse']);
+    });
+
+    it('does not fetch it when the cookie is already there, nor for reads', async () => {
+      document.cookie = 'XSRF-TOKEN=abc; Path=/';
+      const calls = installServer(() => ({ data: {} }));
+
+      await api.post('/transactions/1/reverse');
+      clearXsrfCookie();
+      await api.get('/wallets/1');
+
+      expect(urls(calls)).toEqual(['post /transactions/1/reverse', 'get /wallets/1']);
+    });
+
+    it('shares one fetch between simultaneous writes', async () => {
+      clearXsrfCookie();
+      const calls = installServer(() => ({ data: {} }));
+
+      await Promise.all([api.post('/transactions/1/reverse'), api.post('/transactions/2/reverse')]);
+
+      expect(calls.filter((c) => c.url === '/actuator/health')).toHaveLength(1);
+    });
+  });
+
   it('leaves other errors alone', async () => {
     const calls = installServer(() => ({ status: 429 }));
 
