@@ -2,7 +2,7 @@
 
 # ---------- Build stage ----------
 # Base images are pinned by digest (reproducible builds); Dependabot bumps tag and digest together.
-FROM maven:3-eclipse-temurin-21@sha256:cb4a3b073836d89b4d9d5589abac7d3d4bf1fc68fb748a8aae5c5b31ae877f9c AS build
+FROM maven:3-eclipse-temurin-27@sha256:6cf6dbf7adbc1b36134edad7a1f0f0b3c1b2426f0ad9d1816e8aced6cee814c8 AS build
 WORKDIR /app
 
 # Maven Central rate-limits shared CI IPs (HTTP 429), sometimes for minutes at a time.
