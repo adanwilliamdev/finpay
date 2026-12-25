@@ -9,6 +9,7 @@ export interface SessionUser {
   email: string;
   fullName: string;
   role: Role;
+  emailVerified?: boolean;
 }
 
 /** Response of login / register / me. */
@@ -86,3 +87,30 @@ export interface TransferPayload extends MoneyMovementPayload {
 
 export type DepositPayload = MoneyMovementPayload & { walletId: string };
 export type WithdrawPayload = MoneyMovementPayload & { walletId: string };
+
+export interface WalletKey {
+  id: string;
+  type: 'EMAIL' | 'DOCUMENT' | 'RANDOM';
+  value: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  type: 'TRANSFER_RECEIVED' | 'REVERSAL_REQUESTED' | 'REVERSAL_APPROVED' | 'REVERSAL_REJECTED';
+  amount: number;
+  actorName: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface Inbox {
+  unread: number;
+  items: NotificationItem[];
+}
+
+export interface TransferLimits {
+  night: boolean;
+  perTransfer: number;
+  total: number;
+  used: number;
+}
