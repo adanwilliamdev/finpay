@@ -1,4 +1,12 @@
 spring:
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
   application:
     name: finpay-backend
 
@@ -61,6 +69,21 @@ spring:
       write-dates-as-timestamps: false
 
 finpay:
+  mail:
+    # Off: nothing is sent. To send, set MAIL_ENABLED=true plus the SMTP variables (spring.mail).
+    enabled: ${MAIL_ENABLED:false}
+    # Development only: prints e-mails (with their live links) in the log.
+    log-content: ${MAIL_LOG_CONTENT:false}
+    from: ${MAIL_FROM:no-reply@finpay.local}
+    app-url: ${APP_URL:http://localhost:3000}
+  limits:
+    zone: ${LIMITS_ZONE:America/Sao_Paulo}
+    day:
+      per-transfer: ${LIMIT_DAY_PER_TRANSFER:5000}
+      total: ${LIMIT_DAY_TOTAL:10000}
+    night: # 20:00 to 06:00
+      per-transfer: ${LIMIT_NIGHT_PER_TRANSFER:1000}
+      total: ${LIMIT_NIGHT_TOTAL:1000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001}
   seed:
@@ -160,6 +183,8 @@ springdoc:
 
 management:
   health:
+    mail:
+      enabled: false
     redis:
       # Redis is optional (rate limiting falls back to memory): its outage must not mark the whole
       # API unhealthy and get the container restarted.
