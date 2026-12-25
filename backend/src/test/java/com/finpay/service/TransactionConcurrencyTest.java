@@ -195,6 +195,7 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void concurrentReversalsOfTheSameTransferSucceedExactlyOnce() throws Exception {
+        Account admin = fixtures.createAdmin();
         Account a = fixtures.createAccount("500.00");
         Account b = fixtures.createAccount("0.00");
         TransactionResponse transfer = fixtures.callAs(a.user(),
@@ -202,7 +203,7 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
 
         List<Callable<TransactionResponse>> tasks = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            tasks.add(() -> fixtures.callAs(a.user(),
+            tasks.add(() -> fixtures.callAs(admin.user(),
                     () -> transactionService.reverseTransaction(transfer.getId(), fixtures.request())));
         }
 
@@ -216,6 +217,7 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void transferCannotBeReversedIfRecipientAlreadySpentTheMoney() throws Exception {
+        Account admin = fixtures.createAdmin();
         Account a = fixtures.createAccount("100.00");
         Account b = fixtures.createAccount("0.00");
         Account c = fixtures.createAccount("0.00");
@@ -223,7 +225,7 @@ class TransactionConcurrencyTest extends AbstractPostgresIntegrationTest {
                 () -> transactionService.transfer(transfer(a, b, "40.00"), fixtures.request()));
         fixtures.callAs(b.user(), () -> transactionService.transfer(transfer(b, c, "30.00"), fixtures.request()));
 
-        assertThatThrownBy(() -> fixtures.callAs(a.user(),
+        assertThatThrownBy(() -> fixtures.callAs(admin.user(),
                 () -> transactionService.reverseTransaction(transfer.getId(), fixtures.request())))
                 .isInstanceOf(ReversalNotAllowedException.class);
 
