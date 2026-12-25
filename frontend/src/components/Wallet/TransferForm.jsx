@@ -57,6 +57,11 @@ const TransferForm = () => {
   const success = transferredAmount !== null;
   // Set once the recipient was looked up: the user still has to confirm before money moves.
   const [pending, setPending] = useState(null);
+  const [limits, setLimits] = useState(null);
+  useEffect(() => {
+    // Informative only: the server enforces the limits, so a failure here is not an error.
+    transactionService.getLimits().then(setLimits).catch(() => {});
+  }, []);
   // One Idempotency-Key per logical transfer: pressing "Transfer" again after a timeout or an
   // error re-sends the SAME key, so the backend can never debit the wallet twice.
   const idempotencyKeys = useRef(null);
@@ -209,6 +214,14 @@ const TransferForm = () => {
                 <Typography variant="body2" color="textSecondary">
                   {t('transfer.balance', { balance: formatCurrency(wallet?.balance || 0) })}
                 </Typography>
+                {limits && (
+                  <Typography variant="body2" color="textSecondary">
+                    {t(limits.night ? 'transfer.nightLimit' : 'transfer.dayLimit', {
+                      each: formatCurrency(limits.perTransfer),
+                      left: formatCurrency(Math.max(limits.total - limits.used, 0)),
+                    })}
+                  </Typography>
+                )}
               </CardContent>
             </Card>
 
