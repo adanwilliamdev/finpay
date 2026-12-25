@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
+import WalletKeys from './WalletKeys';
 import { useWallet } from '../../hooks/useWallet';
 import { transactionService } from '../../services/auth';
 import {
@@ -186,6 +187,7 @@ const WalletOverview = () => {
           </Grid>
         </Grid>
       </Grid>
+      <WalletKeys />
     </Box>
   );
 };
