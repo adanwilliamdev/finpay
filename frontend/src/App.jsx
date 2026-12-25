@@ -6,6 +6,7 @@ import Register from './components/Auth/Register';
 import Dashboard from './components/Dashboard/Dashboard';
 import WalletOverview from './components/Wallet/WalletOverview';
 import TransferForm from './components/Wallet/TransferForm';
+import MoneyForm from './components/Wallet/MoneyForm';
 import TransactionList from './components/Transactions/TransactionList';
 import Navbar from './components/Common/Navbar';
 import ProtectedRoute from './components/Common/ProtectedRoute';
@@ -33,6 +34,16 @@ function App() {
             <Route path="/transfer" element={
               <ProtectedRoute>
                 <TransferForm />
+              </ProtectedRoute>
+            } />
+            <Route path="/deposit" element={
+              <ProtectedRoute>
+                <MoneyForm key="deposit" kind="deposit" />
+              </ProtectedRoute>
+            } />
+            <Route path="/withdraw" element={
+              <ProtectedRoute>
+                <MoneyForm key="withdraw" kind="withdraw" />
               </ProtectedRoute>
             } />
             <Route path="/transactions" element={
