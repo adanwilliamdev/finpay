@@ -3,7 +3,10 @@ import type {
   AuthResponse,
   BalanceSummary,
   DepositPayload,
+  Inbox,
   Page,
+  TransferLimits,
+  WalletKey,
   Recipient,
   RegisterPayload,
   Transaction,
@@ -55,6 +58,16 @@ export const walletService = {
     return response.data;
   },
 
+  // Admin only.
+  list: async (page = 0, size = 20): Promise<Page<Wallet & { userFullName: string }>> => {
+    const response = await api.get('/wallets', { params: { page, size } });
+    return response.data;
+  },
+
+  setBlocked: async (walletId: string, blocked: boolean): Promise<void> => {
+    await api.post(`/wallets/${walletId}/${blocked ? 'block' : 'activate'}`);
+  },
+
   getWalletById: async (walletId: string): Promise<Wallet> => {
     const response = await api.get(`/wallets/${walletId}`);
     return response.data;
@@ -79,6 +92,11 @@ export const transactionService = {
 
   transfer: async (data: TransferPayload, idempotencyKey?: string): Promise<Transaction> => {
     const response = await api.post('/transactions/transfer', data, idempotencyConfig(idempotencyKey));
+    return response.data;
+  },
+
+  getLimits: async (): Promise<TransferLimits> => {
+    const response = await api.get('/transactions/limits');
     return response.data;
   },
 
@@ -121,4 +139,38 @@ export const transactionService = {
     const response = await api.post(`/transactions/${transactionId}/reverse`);
     return response.data;
   }
+};
+
+export const accountService = {
+  forgotPassword: async (email: string): Promise<void> => {
+    await api.post('/auth/forgot-password', { email });
+  },
+  resetPassword: async (token: string, password: string): Promise<void> => {
+    await api.post('/auth/reset-password', { token, password });
+  },
+  verifyEmail: async (token: string): Promise<void> => {
+    await api.post('/auth/verify-email', { token });
+  },
+  resendVerification: async (): Promise<void> => {
+    await api.post('/auth/resend-verification');
+  },
+  changePassword: async (currentPassword: string, password: string): Promise<void> => {
+    await api.post('/auth/change-password', { currentPassword, password });
+  },
+};
+
+export const keyService = {
+  list: async (): Promise<WalletKey[]> => (await api.get('/wallet-keys')).data,
+  create: async (type: WalletKey['type']): Promise<WalletKey> =>
+    (await api.post('/wallet-keys', null, { params: { type } })).data,
+  remove: async (id: string): Promise<void> => {
+    await api.delete(`/wallet-keys/${id}`);
+  },
+};
+
+export const notificationService = {
+  inbox: async (): Promise<Inbox> => (await api.get('/notifications')).data,
+  markAllRead: async (): Promise<void> => {
+    await api.post('/notifications/read');
+  },
 };
