@@ -9,6 +9,7 @@ import com.finpay.dto.response.TransactionResponse;
 import com.finpay.entity.Transaction.TransactionStatus;
 import com.finpay.entity.Transaction.TransactionType;
 import com.finpay.service.TransactionService;
+import com.finpay.service.TransferLimitService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -79,6 +80,11 @@ public class TransactionController {
     @GetMapping("/wallet/{walletId}/balance")
     public ResponseEntity<BalanceResponse> getBalanceSummary(@PathVariable String walletId) {
         return ResponseEntity.ok(transactionService.getBalanceSummary(walletId));
+    }
+
+    @GetMapping("/limits")
+    public TransferLimitService.Limits limits() {
+        return transactionService.transferLimits();
     }
 
     @GetMapping("/deposit-permission")
