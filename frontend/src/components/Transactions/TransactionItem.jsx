@@ -4,7 +4,7 @@ import { TableRow, TableCell, Typography, Box, Chip, Button } from '@mui/materia
 import { ArrowUpward, ArrowDownward, SwapHoriz } from '@mui/icons-material';
 import { formatCurrency } from '../../utils/currencyFormatter';
 import { formatDateTime } from '../../utils/dates';
-import { getDirection, signedPrefix, canOfferReversal } from '../../utils/transactions';
+import { getDirection, signedPrefix, reversalActions } from '../../utils/transactions';
 
 const STATUS_COLORS = {
   COMPLETED: 'success',
@@ -21,7 +21,7 @@ const DIRECTION_STYLE = {
 
 // One row of the history table. `direction` is relative to the signed-in user's wallet, so a
 // received transfer shows "+" in green and a sent one "-" in red.
-const TransactionItem = ({ transaction, walletId, role, onReverse, reversing = false }) => {
+const TransactionItem = ({ transaction, walletId, role, onAction, busy = false }) => {
   const { t } = useTranslation();
   const direction = getDirection(transaction, walletId);
   const { color, Icon } = DIRECTION_STYLE[direction];
@@ -57,6 +57,11 @@ const TransactionItem = ({ transaction, walletId, role, onReverse, reversing = f
           color={STATUS_COLORS[transaction.status] || 'default'}
           size="small"
         />
+        {transaction.status === 'COMPLETED' && ['PENDING', 'REJECTED'].includes(transaction.reversalRequestStatus) && (
+          <Typography variant="caption" display="block" color="textSecondary">
+            {t(`transactions.requestValue.${transaction.reversalRequestStatus}`)}
+          </Typography>
+        )}
       </TableCell>
       <TableCell>
         <Typography variant="body2" noWrap sx={{ maxWidth: 200 }}>
@@ -67,16 +72,18 @@ const TransactionItem = ({ transaction, walletId, role, onReverse, reversing = f
         <Typography variant="body2">{formatDateTime(transaction.createdAt)}</Typography>
       </TableCell>
       <TableCell align="right">
-        {onReverse && canOfferReversal(transaction, walletId, role) && (
-          <Button
-            size="small"
-            color="warning"
-            disabled={reversing}
-            onClick={() => onReverse(transaction)}
-          >
-            {t('transactions.reverse')}
-          </Button>
-        )}
+        {onAction &&
+          reversalActions(transaction, walletId, role).map((action) => (
+            <Button
+              key={action}
+              size="small"
+              color={action === 'approve' ? 'success' : 'warning'}
+              disabled={busy}
+              onClick={() => onAction(transaction, action)}
+            >
+              {t(`transactions.action.${action}`)}
+            </Button>
+          ))}
       </TableCell>
     </TableRow>
   );
