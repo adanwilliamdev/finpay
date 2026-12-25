@@ -37,6 +37,9 @@ public interface WalletRepository extends JpaRepository<Wallet, String> {
     @Query("SELECT w.id FROM Wallet w WHERE w.walletNumber = :walletNumber")
     Optional<String> findIdByWalletNumber(@Param("walletNumber") String walletNumber);
 
+    @Query("SELECT u.fullName FROM Wallet w JOIN w.user u WHERE w.walletNumber = :walletNumber")
+    Optional<String> findOwnerNameByWalletNumber(@Param("walletNumber") String walletNumber);
+
     boolean existsByWalletNumber(String walletNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
