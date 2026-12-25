@@ -22,16 +22,33 @@ export const getDirection = (
 export const signedPrefix = (direction: Direction): string =>
   direction === 'in' ? '+' : direction === 'out' ? '-' : '';
 
-// Only a hint to show the button: the server is the authority (role, 30-minute window, balances).
-export const canOfferReversal = (
-  transaction: Pick<Transaction, 'status' | 'type' | 'sourceWalletId'> | null | undefined,
+export type ReversalAction = 'reverse' | 'request' | 'approve' | 'reject';
+
+// Only a hint to show the buttons: the server is the authority (role, 30-minute window, balances).
+// A sender never undoes a transfer alone: they ask, and the recipient (or an admin) answers.
+export const reversalActions = (
+  transaction:
+    | Pick<Transaction, 'status' | 'type' | 'sourceWalletId' | 'destinationWalletId' | 'reversalRequestStatus'>
+    | null
+    | undefined,
   walletId: string | null | undefined,
   role: Role | string | undefined
-): boolean => {
-  if (!transaction || transaction.status !== 'COMPLETED') return false;
-  if (!['DEPOSIT', 'TRANSFER', 'WITHDRAWAL'].includes(transaction.type)) return false;
-  if (role === 'ADMIN') return true;
-  return transaction.type !== 'DEPOSIT' && transaction.sourceWalletId === walletId;
+): ReversalAction[] => {
+  if (!transaction || transaction.status !== 'COMPLETED') return [];
+  const { type, reversalRequestStatus: request } = transaction;
+  if (!['DEPOSIT', 'TRANSFER', 'WITHDRAWAL'].includes(type)) return [];
+  const isAdmin = role === 'ADMIN';
+  const actions: ReversalAction[] = isAdmin ? ['reverse'] : [];
+  if (type === 'TRANSFER') {
+    if (request === 'PENDING' && transaction.destinationWalletId === walletId) {
+      actions.push('approve', 'reject');
+    } else if (!request && !isAdmin && transaction.sourceWalletId === walletId) {
+      actions.push('request');
+    }
+  } else if (!isAdmin && type === 'WITHDRAWAL' && transaction.sourceWalletId === walletId) {
+    actions.push('reverse');
+  }
+  return actions;
 };
 
 // Local calendar day -> ISO instant. `to` is exclusive on the server, so an end date covers
