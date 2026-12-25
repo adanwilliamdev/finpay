@@ -6,6 +6,7 @@ import com.finpay.dto.request.TransferRequest;
 import com.finpay.dto.request.WithdrawRequest;
 import com.finpay.dto.response.BalanceResponse;
 import com.finpay.dto.response.TransactionResponse;
+import com.finpay.entity.Notification;
 import com.finpay.entity.ReversalRequest;
 import com.finpay.entity.Transaction;
 import com.finpay.entity.Transaction.TransactionStatus;
@@ -68,6 +69,9 @@ public class TransactionService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final FinpayMetrics metrics;
+    private final TransferLimitService transferLimits;
+    private final WalletKeyService walletKeys;
+    private final NotificationService notificationService;
 
     /** How long after a transfer/withdrawal its sender may still reverse it without an admin. */
     @Value("${finpay.reversal.user-window-minutes:30}")
@@ -269,7 +273,7 @@ public class TransactionService {
         // up front so the locking logic below (which operates on IDs) works correctly.
         String sourceId = request.getSourceWalletId();
         // IDs only: the wallet entities must first be loaded by lockWallets(), under the row lock.
-        String destinationId = walletRepository.findIdByWalletNumber(request.getDestinationWalletId())
+        String destinationId = walletKeys.resolveWalletId(request.getDestinationWalletId())
                 .orElseThrow(() -> new WalletNotFoundException(
                         "Destination wallet not found: " + request.getDestinationWalletId()));
 
@@ -298,6 +302,7 @@ public class TransactionService {
                         "Cannot transfer between wallets with different currencies: " +
                                 sourceWallet.getCurrency() + " -> " + destinationWallet.getCurrency());
             }
+            transferLimits.check(sourceId, request.getAmount());
             sourceWallet.debit(request.getAmount());
         } catch (InsufficientBalanceException | CurrencyMismatchException | IllegalStateException e) {
             throw new RejectedOperationException(e, TransactionType.TRANSFER, request.getAmount(),
@@ -329,6 +334,9 @@ public class TransactionService {
         auditService.logAction("TRANSFER", "Transaction", transaction.getId(),
                 null, transaction.getAmount().toString(),
                 String.format("Transfer from %s to %s", sourceWallet.getId(), destinationWallet.getId()));
+
+        notificationService.notify(destinationWallet, Notification.Type.TRANSFER_RECEIVED,
+                transaction.getAmount(), sourceWallet);
 
         log.info("Transfer completed successfully. Transaction ID: {}", transaction.getId());
 
@@ -414,6 +422,14 @@ public class TransactionService {
                 rejected.amount, rejected.sourceWalletId, rejected.destinationWalletId,
                 rejected.getReason().getMessage(),
                 description != null && !description.isBlank() ? "; description=" + description : "");
+    }
+
+    /** Transfer limits in force now for the signed-in user. */
+    @Transactional(readOnly = true)
+    public TransferLimitService.Limits transferLimits() {
+        Wallet wallet = walletRepository.findByUserId(SecurityUtil.getCurrentUserId())
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found"));
+        return transferLimits.current(wallet.getId());
     }
 
     /** Whether the signed-in user may use the deposit endpoint, so the UI can hide the option. */
@@ -586,6 +602,8 @@ public class TransactionService {
                 .build());
         auditService.logAction("REVERSAL_REQUESTED", "Transaction", transactionId,
                 null, ReversalRequest.Status.PENDING.name(), "Reversal requested by the sender");
+        notificationService.notify(original.getDestinationWallet(), Notification.Type.REVERSAL_REQUESTED,
+                original.getAmount(), source);
 
         return convertToResponse(original, ReversalRequest.Status.PENDING.name());
     }
@@ -605,6 +623,8 @@ public class TransactionService {
 
         TransactionResponse response = applyReversal(original, locked, httpRequest);
         resolve(request, ReversalRequest.Status.APPROVED);
+        notificationService.notify(sourceOf(original, locked), Notification.Type.REVERSAL_APPROVED,
+                original.getAmount(), destination);
         afterCommit(() -> metrics.transactionCompleted("REVERSAL"));
         return response;
     }
@@ -619,6 +639,8 @@ public class TransactionService {
         auditService.logAction("REVERSAL_REJECTED", "Transaction", transactionId,
                 ReversalRequest.Status.PENDING.name(), ReversalRequest.Status.REJECTED.name(),
                 "Reversal request refused");
+        notificationService.notify(original.getSourceWallet(), Notification.Type.REVERSAL_REJECTED,
+                original.getAmount(), original.getDestinationWallet());
 
         return convertToResponse(original, ReversalRequest.Status.REJECTED.name());
     }
