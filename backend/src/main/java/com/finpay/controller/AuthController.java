@@ -1,9 +1,14 @@
 package com.finpay.controller;
 
+import com.finpay.dto.request.ChangePasswordRequest;
+import com.finpay.dto.request.ForgotPasswordRequest;
 import com.finpay.dto.request.LoginRequest;
+import com.finpay.dto.request.ResetPasswordRequest;
+import com.finpay.dto.request.VerifyEmailRequest;
 import com.finpay.dto.request.RegisterRequest;
 import com.finpay.dto.response.AuthResponse;
 import com.finpay.security.AuthCookies;
+import com.finpay.service.AccountService;
 import com.finpay.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -22,6 +27,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final AuthCookies authCookies;
+    private final AccountService accountService;
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request,
@@ -45,6 +51,38 @@ public class AuthController {
     @GetMapping("/me")
     public ResponseEntity<AuthResponse> me() {
         return ResponseEntity.ok(authService.currentUser());
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        accountService.forgotPassword(request.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request,
+                                              HttpServletResponse response) {
+        accountService.resetPassword(request.token(), request.password());
+        authCookies.clear(response);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<Void> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+        accountService.verifyEmail(request.token());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<Void> resendVerification() {
+        accountService.resendVerification();
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<AuthResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request,
+                                                       HttpServletResponse response) {
+        return respond(authService.changePassword(request.currentPassword(), request.password()), response);
     }
 
     @PostMapping("/logout")
