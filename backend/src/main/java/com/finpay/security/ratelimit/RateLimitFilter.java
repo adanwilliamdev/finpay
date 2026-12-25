@@ -77,13 +77,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getServletPath();
-        return !("/auth/login".equals(path) || "/auth/register".equals(path));
+        return !("/auth/login".equals(path) || "/auth/register".equals(path)
+                || "/auth/forgot-password".equals(path) || "/auth/reset-password".equals(path));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        RateLimiter limiter = "/auth/login".equals(request.getServletPath()) ? loginLimiter : registerLimiter;
+        RateLimiter limiter = "/auth/register".equals(request.getServletPath()) ? registerLimiter : loginLimiter;
         String clientIp = resolveClientIp(request);
 
         RateLimiter.Decision decision = limiter.tryAcquire(clientIp);
