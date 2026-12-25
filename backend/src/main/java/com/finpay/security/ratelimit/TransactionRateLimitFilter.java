@@ -70,8 +70,11 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = request.getServletPath();
+        // Password change and verification e-mails share the budget: both can be abused in a loop.
         boolean moneyMovement = HttpMethod.POST.matches(request.getMethod())
-                && isMoneyMovement(request.getServletPath());
+                && (isMoneyMovement(path) || "/auth/change-password".equals(path)
+                || "/auth/resend-verification".equals(path));
         return !enabled || !(moneyMovement || isLookup(request));
     }
 
