@@ -217,8 +217,9 @@ O FinPay implementa um mecanismo de reversão financeira com regras específicas
 | Perfil | Permissão |
 |---|---|
 | ADMIN | Pode reverter depósitos, transferências e saques concluídos |
-| Remetente | Pode reverter suas transferências e saques dentro da janela permitida |
-| Destinatário | Não pode reverter transferências recebidas |
+| Remetente | Só **pede** o estorno de uma transferência, dentro da janela permitida |
+| Destinatário | Aprova ou recusa o pedido (uma única vez por transação) |
+| Dono da carteira | Pode reverter o próprio saque dentro da janela |
 | Usuário comum | Não pode reverter depósitos |
 
 A reversão:
@@ -509,7 +510,7 @@ O frontend chama sempre `/api` na própria origem; em desenvolvimento o servidor
 | `AUTH_COOKIE_SECURE` | Não | `true` | Marca os cookies de sessão como `Secure` (só HTTPS). `false` **apenas** para HTTP local |
 | `RATE_LIMIT_STORE` | Não | `memory` (`redis` no Compose) | Onde ficam os contadores do rate limit |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | Não | `localhost` / `6379` / — | Conexão com o Redis (usado com `RATE_LIMIT_STORE=redis`) |
-| `REVERSAL_USER_WINDOW_MINUTES` | Não | `30` | Janela para o remetente reverter uma operação |
+| `REVERSAL_USER_WINDOW_MINUTES` | Não | `30` | Janela para pedir o estorno de uma transferência ou reverter um saque |
 | `IDEMPOTENCY_RETENTION_HOURS` | Não | `24` | Por quanto tempo uma `Idempotency-Key` é lembrada |
 | `CORS_ALLOWED_ORIGINS` | Não | `http://localhost:3000,http://localhost:3001` | Origens permitidas, separadas por vírgula |
 | `SEED_DEMO_USERS` | Não | `false` | Cria as contas de demonstração |
@@ -602,7 +603,11 @@ Os tokens **não vêm no corpo** das respostas: só nos cookies `finpay_at` (acc
 | `POST` | `/api/transactions/transfer` | Realizar transferência (aceita `Idempotency-Key`) |
 | `GET` | `/api/transactions/wallet/{walletId}` | Listar transações (mais recentes primeiro). Filtros opcionais: `type`, `status`, `from` (inclusivo) e `to` (exclusivo) em ISO-8601, `search` (contém, no ID e na descrição); mais `page` e `size` (máx. 100) |
 | `GET` | `/api/transactions/wallet/{walletId}/balance` | Consultar saldo e indicadores |
-| `POST` | `/api/transactions/{id}/reverse` | Reverter transação |
+| `POST` | `/api/transactions/{id}/reverse` | Reverter transação (ADMIN, ou o próprio saque) |
+| `POST` | `/api/transactions/{id}/reversal-request` | Pedir o estorno de uma transferência (remetente) |
+| `POST` | `/api/transactions/{id}/reversal-request/approve` ou `/reject` | Responder ao pedido (destinatário ou ADMIN) |
+| `GET` | `/api/transactions/deposit-permission` | Se o usuário pode depositar |
+| `GET` | `/api/wallets/lookup?number=` | Nome parcial do dono da carteira (limite de 20/min) |
 
 ---
 
