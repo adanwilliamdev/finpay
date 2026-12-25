@@ -5,3 +5,13 @@
 # Verified by grep of backend/src. Re-evaluate on the expiry date or when migrating to Spring Boot 4.
 CVE-2026-47884 exp:2027-03-31
 CVE-2026-47890 exp:2027-03-31
+
+# Also fixed only in Spring Framework 7.0.9 (OSS). None of the preconditions exist in backend/src
+# (verified by grep on 2026-12-25):
+# CVE-2026-59282: DoS in data binding with self-populating Lists. No DataBinder/BeanWrapper use and
+#                 no command objects; request bodies are deserialized by Jackson.
+# CVE-2026-47889: WebFlux cookies on Jetty. This app is Spring MVC on embedded Tomcat.
+# CVE-2026-59313: SSE in the functional web framework. No RouterFunction and no SSE.
+CVE-2026-59282 exp:2027-03-31
+CVE-2026-47889 exp:2027-03-31
+CVE-2026-59313 exp:2027-03-31
