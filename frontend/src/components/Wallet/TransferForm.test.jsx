@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import TransferForm from './TransferForm';
-import { transactionService } from '../../services/auth';
+import { transactionService, walletService } from '../../services/auth';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => ({
@@ -11,7 +11,10 @@ vi.mock('react-router-dom', async () => ({
   useNavigate: () => mockNavigate,
 }));
 vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../../services/auth', () => ({ transactionService: { transfer: vi.fn() } }));
+vi.mock('../../services/auth', () => ({
+  transactionService: { transfer: vi.fn() },
+  walletService: { lookupRecipient: vi.fn() },
+}));
 
 const refreshBalance = vi.fn();
 vi.mock('../../hooks/useWallet', () => ({
@@ -22,7 +25,13 @@ const fill = async ({ destination = 'WP0002', amount } = {}) => {
   if (destination) await userEvent.type(screen.getByLabelText(/número da carteira de destino/i), destination);
   if (amount) await userEvent.type(screen.getByLabelText(/valor \(r\$\)/i), amount);
 };
-const submit = () => userEvent.click(screen.getByRole('button', { name: 'Transferir' }));
+const review = () => userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+const confirm = async () =>
+  userEvent.click(await screen.findByRole('button', { name: 'Confirmar transferência' }));
+const submit = async () => {
+  await review();
+  await confirm();
+};
 
 const renderForm = () =>
   render(
@@ -35,6 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   transactionService.transfer.mockResolvedValue({ id: 't1' });
   refreshBalance.mockResolvedValue(undefined);
+  walletService.lookupRecipient.mockResolvedValue({ walletNumber: 'WP0002', ownerName: 'Maria S.' });
 });
 
 describe('TransferForm', () => {
@@ -66,7 +76,7 @@ describe('TransferForm', () => {
 
   it('refuses to submit without a destination or an amount', async () => {
     renderForm();
-    await submit();
+    await review();
 
     expect(await screen.findByText('O número da carteira de destino é obrigatório')).toBeInTheDocument();
     expect(screen.getByText('O valor é obrigatório')).toBeInTheDocument();
@@ -76,7 +86,7 @@ describe('TransferForm', () => {
   it('refuses a zero amount', async () => {
     renderForm();
     await fill({ amount: '0' });
-    await submit();
+    await review();
 
     expect(await screen.findByText('O valor mínimo é R$ 0,01')).toBeInTheDocument();
     expect(transactionService.transfer).not.toHaveBeenCalled();
@@ -91,7 +101,7 @@ describe('TransferForm', () => {
 
     await submit();
     expect(await screen.findByText('Saldo insuficiente')).toBeInTheDocument();
-    await submit();
+    await confirm();
 
     await waitFor(() => expect(transactionService.transfer).toHaveBeenCalledTimes(2));
     const [first, second] = transactionService.transfer.mock.calls;
@@ -114,5 +124,14 @@ describe('TransferForm', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows who will receive and sends nothing until the user confirms', async () => {
+    renderForm();
+    await fill({ amount: '10' });
+    await review();
+
+    expect(await screen.findByText('Maria S.')).toBeInTheDocument();
+    expect(transactionService.transfer).not.toHaveBeenCalled();
   });
 });
