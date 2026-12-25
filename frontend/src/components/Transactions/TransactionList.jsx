@@ -97,12 +97,19 @@ const TransactionList = () => {
     setPage(0);
   };
 
-  const handleReverse = async (transaction) => {
-    if (!window.confirm(t('transactions.reverseConfirm', { id: transaction.transactionId }))) return;
+  const calls = {
+    reverse: (id) => transactionService.reverseTransaction(id),
+    request: (id) => transactionService.requestReversal(id),
+    approve: (id) => transactionService.answerReversal(id, 'approve'),
+    reject: (id) => transactionService.answerReversal(id, 'reject'),
+  };
+
+  const handleAction = async (transaction, action) => {
+    if (!window.confirm(t(`transactions.confirm.${action}`, { id: transaction.transactionId }))) return;
     setReversingId(transaction.id);
     try {
-      await transactionService.reverseTransaction(transaction.id);
-      toast.success(t('transactions.reverseSuccess'));
+      await calls[action](transaction.id);
+      toast.success(t(`transactions.done.${action}`));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['transactions', walletId] }),
         refreshBalance(),
@@ -228,8 +235,8 @@ const TransactionList = () => {
                   transaction={transaction}
                   walletId={walletId}
                   role={user?.role}
-                  onReverse={handleReverse}
-                  reversing={reversingId === transaction.id}
+                  onAction={handleAction}
+                  busy={reversingId === transaction.id}
                 />
               ))
             )}
