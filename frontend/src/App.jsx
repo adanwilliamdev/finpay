@@ -6,6 +6,9 @@ import Register from './components/Auth/Register';
 import Dashboard from './components/Dashboard/Dashboard';
 import WalletOverview from './components/Wallet/WalletOverview';
 import TransferForm from './components/Wallet/TransferForm';
+import AccountPage from './components/Account/AccountPage';
+import AdminPanel from './components/Admin/AdminPanel';
+import { ForgotPassword, ResetPassword, VerifyEmail } from './components/Auth/RecoveryPages';
 import MoneyForm from './components/Wallet/MoneyForm';
 import TransactionList from './components/Transactions/TransactionList';
 import Navbar from './components/Common/Navbar';
@@ -36,6 +39,11 @@ function App() {
                 <TransferForm />
               </ProtectedRoute>
             } />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute><AdminPanel /></ProtectedRoute>} />
             <Route path="/deposit" element={
               <ProtectedRoute>
                 <MoneyForm key="deposit" kind="deposit" />
