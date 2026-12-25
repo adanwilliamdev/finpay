@@ -6,6 +6,7 @@ import com.finpay.dto.request.TransferRequest;
 import com.finpay.dto.request.WithdrawRequest;
 import com.finpay.dto.response.BalanceResponse;
 import com.finpay.dto.response.TransactionResponse;
+import com.finpay.entity.ReversalRequest;
 import com.finpay.entity.Transaction;
 import com.finpay.entity.Transaction.TransactionStatus;
 import com.finpay.entity.Transaction.TransactionType;
@@ -16,6 +17,7 @@ import com.finpay.exception.ReversalNotAllowedException;
 import com.finpay.exception.TransactionNotFoundException;
 import com.finpay.exception.WalletNotFoundException;
 import com.finpay.observability.FinpayMetrics;
+import com.finpay.repository.ReversalRequestRepository;
 import com.finpay.repository.TransactionRepository;
 import com.finpay.repository.TransactionSpecifications;
 import com.finpay.repository.WalletRepository;
@@ -60,6 +62,7 @@ public class TransactionService {
 
     private final TransactionRepository transactionRepository;
     private final WalletRepository walletRepository;
+    private final ReversalRequestRepository reversalRequestRepository;
     private final AuditService auditService;
     private final IdempotencyService idempotencyService;
     private final TransactionTemplate transactionTemplate;
@@ -413,6 +416,11 @@ public class TransactionService {
                 description != null && !description.isBlank() ? "; description=" + description : "");
     }
 
+    /** Whether the signed-in user may use the deposit endpoint, so the UI can hide the option. */
+    public boolean canDeposit() {
+        return selfServiceDepositEnabled || SecurityUtil.isAdmin();
+    }
+
     // ------------------------------------------------------------------------------------
     // Queries
     // ------------------------------------------------------------------------------------
@@ -430,11 +438,23 @@ public class TransactionService {
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
         TransactionFilter effective = filter != null ? filter : TransactionFilter.none();
-        return transactionRepository.findAll(
-                        TransactionSpecifications.visibleInHistoryOf(walletId)
-                                .and(TransactionSpecifications.matching(effective)),
-                        ordered)
-                .map(this::convertToResponse);
+        Page<Transaction> history = transactionRepository.findAll(
+                TransactionSpecifications.visibleInHistoryOf(walletId)
+                        .and(TransactionSpecifications.matching(effective)),
+                ordered);
+        Map<String, String> requests = reversalStatuses(history.getContent());
+        return history.map(t -> convertToResponse(t, requests.get(t.getId())));
+    }
+
+    /** One query for a whole page, instead of one per row. */
+    private Map<String, String> reversalStatuses(List<Transaction> transactions) {
+        if (transactions.isEmpty()) {
+            return Map.of();
+        }
+        return reversalRequestRepository
+                .findByTransactionIdIn(transactions.stream().map(Transaction::getId).toList())
+                .stream()
+                .collect(Collectors.toMap(ReversalRequest::getTransactionId, r -> r.getStatus().name()));
     }
 
     @Transactional(readOnly = true)
@@ -458,6 +478,8 @@ public class TransactionService {
         // (Spring Data issues the COUNT itself only when the page is full).
         Page<Transaction> recent = transactionRepository.findByWalletId(walletId, PageRequest.of(0, 10));
 
+        Map<String, String> requests = reversalStatuses(recent.getContent());
+
         return BalanceResponse.builder()
                 .totalBalance(wallet.getBalance())
                 .totalDeposits(totalDeposits)
@@ -465,7 +487,7 @@ public class TransactionService {
                 .totalTransfersOut(transfersOut)
                 .totalTransfersIn(transfersIn)
                 .recentTransactions(recent.getContent().stream()
-                        .map(this::convertToResponse)
+                        .map(t -> convertToResponse(t, requests.get(t.getId())))
                         .collect(Collectors.toList()))
                 .totalTransactions(recent.getTotalElements())
                 .build();
@@ -481,10 +503,9 @@ public class TransactionService {
      * Who may reverse:
      * <ul>
      *   <li>ADMIN: any reversible transaction;</li>
-     *   <li>the SENDER (owner of the source wallet) of a transfer or withdrawal, within
-     *       {@code finpay.reversal.user-window-minutes} of its creation;</li>
-     *   <li>nobody else - in particular not the recipient of a transfer, and not the owner of
-     *       a deposit (deposits are admin-only).</li>
+     *   <li>the owner of a withdrawal, within {@code finpay.reversal.user-window-minutes};</li>
+     *   <li>nobody else. A TRANSFER is never undone by its sender alone: see
+     *       {@link #requestReversal} and {@link #approveReversal}.</li>
      * </ul>
      * Concurrency: the transaction row and every wallet involved are locked before anything is
      * read or changed. Wallets are locked in ID order (same as transfers) so reversals and
@@ -527,30 +548,148 @@ public class TransactionService {
     private TransactionResponse doReverseTransaction(String transactionId, HttpServletRequest httpRequest) {
         log.info("Reversing transaction: {}", transactionId);
 
-        Transaction original = transactionRepository.findByIdWithLock(transactionId)
-                .orElseThrow(() -> new TransactionNotFoundException("Transaction not found: " + transactionId));
+        Transaction original = lockTransaction(transactionId);
+        Map<String, Wallet> locked = lockWalletsOf(original);
 
-        // getId() on a lazy proxy does not load the wallet, so wallet state is only ever read
-        // AFTER the row lock below has been taken.
-        String sourceId = original.getSourceWallet() != null ? original.getSourceWallet().getId() : null;
-        String destinationId = original.getDestinationWallet() != null ? original.getDestinationWallet().getId() : null;
+        authorizeReversal(original, sourceOf(original, locked));
 
-        Map<String, Wallet> locked = lockWallets(
-                Stream.of(sourceId, destinationId).filter(Objects::nonNull).toList());
-        Wallet source = sourceId != null ? locked.get(sourceId) : null;
-        Wallet destination = destinationId != null ? locked.get(destinationId) : null;
+        TransactionResponse response = applyReversal(original, locked, httpRequest);
+        // An admin reversing directly also settles a request that was still waiting.
+        reversalRequestRepository.findByTransactionId(transactionId)
+                .filter(r -> r.getStatus() == ReversalRequest.Status.PENDING)
+                .ifPresent(r -> resolve(r, ReversalRequest.Status.APPROVED));
+        return response;
+    }
 
-        authorizeReversal(original, source);
+    /** The sender of a transfer asks for it to be undone. Nothing moves until it is approved. */
+    @Transactional
+    public TransactionResponse requestReversal(String transactionId) {
+        Transaction original = lockTransaction(transactionId);
+        Wallet source = original.getSourceWallet();
 
-        if (original.getType() == TransactionType.REVERSAL) {
-            throw new ReversalNotAllowedException("A reversal transaction cannot itself be reversed");
+        if (source == null || !Objects.equals(ownerId(source), SecurityUtil.getCurrentUserId())) {
+            throw new AccessDeniedException("Only the sender can ask to reverse this transaction");
         }
+        if (original.getType() != TransactionType.TRANSFER) {
+            throw new ReversalNotAllowedException("Only transfers can have a reversal requested");
+        }
+        requireCompleted(original);
+        requireWithinWindow(original);
+        if (reversalRequestRepository.findByTransactionId(transactionId).isPresent()) {
+            throw new ReversalNotAllowedException("A reversal was already requested for this transaction");
+        }
+
+        reversalRequestRepository.save(ReversalRequest.builder()
+                .transactionId(transactionId)
+                .requestedBy(SecurityUtil.getCurrentUserId())
+                .status(ReversalRequest.Status.PENDING)
+                .build());
+        auditService.logAction("REVERSAL_REQUESTED", "Transaction", transactionId,
+                null, ReversalRequest.Status.PENDING.name(), "Reversal requested by the sender");
+
+        return convertToResponse(original, ReversalRequest.Status.PENDING.name());
+    }
+
+    /** The recipient (or an admin) accepts the request: the money goes back. */
+    @Transactional
+    public TransactionResponse approveReversal(String transactionId, HttpServletRequest httpRequest) {
+        Transaction original = lockTransaction(transactionId);
+        Map<String, Wallet> locked = lockWalletsOf(original);
+        Wallet destination = destinationOf(original, locked);
+
+        ReversalRequest request = pendingRequestFor(transactionId, destination);
+        // A blocked recipient must not move money, not even to give it back.
+        if (!SecurityUtil.isAdmin()) {
+            requireActive(destination, "Wallet is not active");
+        }
+
+        TransactionResponse response = applyReversal(original, locked, httpRequest);
+        resolve(request, ReversalRequest.Status.APPROVED);
+        afterCommit(() -> metrics.transactionCompleted("REVERSAL"));
+        return response;
+    }
+
+    /** The recipient (or an admin) refuses the request. Final: it cannot be asked again. */
+    @Transactional
+    public TransactionResponse rejectReversal(String transactionId) {
+        Transaction original = lockTransaction(transactionId);
+        ReversalRequest request = pendingRequestFor(transactionId, original.getDestinationWallet());
+
+        resolve(request, ReversalRequest.Status.REJECTED);
+        auditService.logAction("REVERSAL_REJECTED", "Transaction", transactionId,
+                ReversalRequest.Status.PENDING.name(), ReversalRequest.Status.REJECTED.name(),
+                "Reversal request refused");
+
+        return convertToResponse(original, ReversalRequest.Status.REJECTED.name());
+    }
+
+    private ReversalRequest pendingRequestFor(String transactionId, Wallet destination) {
+        // Ownership first, so a stranger cannot learn whether a request exists.
+        if (!SecurityUtil.isOwnerOrAdmin(destination != null ? ownerId(destination) : null)) {
+            throw new AccessDeniedException("Only the recipient can answer this reversal request");
+        }
+        return reversalRequestRepository.findByTransactionId(transactionId)
+                .filter(r -> r.getStatus() == ReversalRequest.Status.PENDING)
+                .orElseThrow(() -> new ReversalNotAllowedException("There is no pending reversal request"));
+    }
+
+    private void resolve(ReversalRequest request, ReversalRequest.Status status) {
+        request.setStatus(status);
+        request.setResolvedBy(SecurityUtil.getCurrentUserId());
+        request.setResolvedAt(Instant.now(clock));
+        reversalRequestRepository.save(request);
+    }
+
+    private Transaction lockTransaction(String transactionId) {
+        return transactionRepository.findByIdWithLock(transactionId)
+                .orElseThrow(() -> new TransactionNotFoundException("Transaction not found: " + transactionId));
+    }
+
+    private Map<String, Wallet> lockWalletsOf(Transaction original) {
+        // getId() on a lazy proxy does not load the wallet, so wallet state is only ever read
+        // AFTER the row lock has been taken.
+        return lockWallets(Stream.of(original.getSourceWallet(), original.getDestinationWallet())
+                .filter(Objects::nonNull)
+                .map(Wallet::getId)
+                .toList());
+    }
+
+    private static Wallet sourceOf(Transaction original, Map<String, Wallet> locked) {
+        return original.getSourceWallet() != null ? locked.get(original.getSourceWallet().getId()) : null;
+    }
+
+    private static Wallet destinationOf(Transaction original, Map<String, Wallet> locked) {
+        return original.getDestinationWallet() != null
+                ? locked.get(original.getDestinationWallet().getId()) : null;
+    }
+
+    private static void requireCompleted(Transaction original) {
         if (original.getStatus() == TransactionStatus.REVERSED) {
             throw new ReversalNotAllowedException("Transaction already reversed");
         }
         if (original.getStatus() != TransactionStatus.COMPLETED) {
             throw new ReversalNotAllowedException("Only completed transactions can be reversed");
         }
+    }
+
+    private void requireWithinWindow(Transaction original) {
+        if (!isWithinReversalWindow(original.getCreatedAt(), Instant.now(clock), reversalUserWindowMinutes)) {
+            throw new ReversalNotAllowedException(String.format(
+                    "The %d-minute window to reverse this transaction has expired. Please contact an administrator.",
+                    reversalUserWindowMinutes));
+        }
+    }
+
+    /** Moves the money back. Callers have already locked the rows and checked who is asking. */
+    private TransactionResponse applyReversal(Transaction original, Map<String, Wallet> locked,
+                                              HttpServletRequest httpRequest) {
+        Wallet source = sourceOf(original, locked);
+        Wallet destination = destinationOf(original, locked);
+
+        if (original.getType() == TransactionType.REVERSAL) {
+            throw new ReversalNotAllowedException("A reversal transaction cannot itself be reversed");
+        }
+        requireCompleted(original);
 
         Transaction reversal = switch (original.getType()) {
             case DEPOSIT -> reverseDeposit(original, destination, httpRequest);
@@ -578,19 +717,14 @@ public class TransactionService {
             return;
         }
 
-        boolean isSender = source != null
-                && source.getUser() != null
-                && source.getUser().getId().equals(SecurityUtil.getCurrentUserId());
+        boolean isOwnWithdrawal = original.getType() == TransactionType.WITHDRAWAL
+                && source != null
+                && Objects.equals(ownerId(source), SecurityUtil.getCurrentUserId());
 
-        if (original.getType() == TransactionType.DEPOSIT || !isSender) {
+        if (!isOwnWithdrawal) {
             throw new AccessDeniedException("You don't have permission to reverse this transaction");
         }
-
-        if (!isWithinReversalWindow(original.getCreatedAt(), Instant.now(clock), reversalUserWindowMinutes)) {
-            throw new ReversalNotAllowedException(String.format(
-                    "The %d-minute window to reverse this transaction has expired. Please contact an administrator.",
-                    reversalUserWindowMinutes));
-        }
+        requireWithinWindow(original);
     }
 
     /** The deadline itself is still inside the window; one instant later is not. */
@@ -715,6 +849,15 @@ public class TransactionService {
     }
 
     private TransactionResponse convertToResponse(Transaction transaction) {
+        return convertToResponse(transaction, null);
+    }
+
+    private TransactionResponse convertToResponse(Transaction transaction, String reversalRequestStatus) {
+        // balanceBefore/After describe ONE wallet (the debited one; the credited one when nothing
+        // was debited). Only its owner or an admin may see them: the other party must not learn it.
+        Wallet balanceWallet = transaction.getSourceWallet() != null
+                ? transaction.getSourceWallet() : transaction.getDestinationWallet();
+        boolean showBalances = balanceWallet != null && SecurityUtil.isOwnerOrAdmin(ownerId(balanceWallet));
         return TransactionResponse.builder()
                 .id(transaction.getId())
                 .transactionId(transaction.getTransactionId())
@@ -727,8 +870,9 @@ public class TransactionService {
                         transaction.getSourceWallet().getId() : null)
                 .destinationWalletId(transaction.getDestinationWallet() != null ?
                         transaction.getDestinationWallet().getId() : null)
-                .balanceBefore(transaction.getBalanceBefore())
-                .balanceAfter(transaction.getBalanceAfter())
+                .balanceBefore(showBalances ? transaction.getBalanceBefore() : null)
+                .balanceAfter(showBalances ? transaction.getBalanceAfter() : null)
+                .reversalRequestStatus(reversalRequestStatus)
                 .createdAt(transaction.getCreatedAt())
                 .build();
     }
