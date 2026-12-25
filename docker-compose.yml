@@ -37,6 +37,14 @@ services:
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
       # Regular users cannot credit their own wallet out of thin air (deposits are admin-only
       # until a payment gateway is integrated). Set to "true" only for demos.
+      MAIL_ENABLED: ${MAIL_ENABLED:-false}
+      MAIL_LOG_CONTENT: ${MAIL_LOG_CONTENT:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@finpay.local}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       DEPOSIT_SELF_SERVICE_ENABLED: ${DEPOSIT_SELF_SERVICE_ENABLED:-false}
       # Swagger UI is off by default (see README for how to turn it on locally).
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
