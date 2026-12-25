@@ -19,7 +19,8 @@ const api = axios.create({
 
 // A 401 from these is an answer, not an expired session: a wrong password must keep the form (and
 // its error message) on screen, and a failed refresh must not trigger another refresh.
-const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password',
+  '/auth/verify-email'];
 const isAuthEndpoint = (url = ''): boolean => AUTH_ENDPOINTS.some((endpoint) => url.includes(endpoint));
 
 // CSRF cookie guard. axios only sends X-XSRF-TOKEN when the XSRF-TOKEN cookie is readable at the
