@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useWallet } from '../../hooks/useWallet';
-import { transactionService } from '../../services/auth';
+import { transactionService, walletService } from '../../services/auth';
 import {
   Paper,
   Typography,
@@ -55,6 +55,8 @@ const TransferForm = () => {
   const [transferredAmount, setTransferredAmount] = useState(null);
   const [activeStep, setActiveStep] = useState(0);
   const success = transferredAmount !== null;
+  // Set once the recipient was looked up: the user still has to confirm before money moves.
+  const [pending, setPending] = useState(null);
   // One Idempotency-Key per logical transfer: pressing "Transfer" again after a timeout or an
   // error re-sends the SAME key, so the backend can never debit the wallet twice.
   const idempotencyKeys = useRef(null);
@@ -77,28 +79,47 @@ const TransferForm = () => {
     return () => clearTimeout(timer);
   }, [success, navigate]);
 
-  const onSubmit = async (data) => {
+  const review = async (data) => {
     if (!wallet) {
       toast.error(t('transfer.walletNotFound'));
+      return;
+    }
+    const number = data.destinationWalletId.trim();
+    if (number === wallet.walletNumber) {
+      setError(t('transfer.sameWallet'));
       return;
     }
 
     try {
       setLoading(true);
       setError('');
-
-      const amount = toDecimalString(data.amount);
-      const transferData = {
-        sourceWalletId: wallet.id,
-        destinationWalletId: data.destinationWalletId,
-        amount,
-        description: data.description || t('transfer.defaultDescription'),
-      };
-
-      await transactionService.transfer(transferData, idempotencyKeys.current.keyFor(transferData));
-      idempotencyKeys.current.reset();
-      setTransferredAmount(amount);
+      const recipient = await walletService.lookupRecipient(number);
+      setPending({
+        ownerName: recipient.ownerName,
+        transfer: {
+          sourceWalletId: wallet.id,
+          destinationWalletId: number,
+          amount: toDecimalString(data.amount),
+          description: data.description || t('transfer.defaultDescription'),
+        },
+      });
       setActiveStep(1);
+    } catch (err) {
+      setError(err.response?.data?.message || t('transfer.lookupFailure'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirm = async () => {
+    const { transfer } = pending;
+    try {
+      setLoading(true);
+      setError('');
+      await transactionService.transfer(transfer, idempotencyKeys.current.keyFor(transfer));
+      idempotencyKeys.current.reset();
+      setTransferredAmount(transfer.amount);
+      setActiveStep(2);
       await refreshBalance();
       toast.success(t('transfer.successToast'));
     } catch (err) {
@@ -107,6 +128,12 @@ const TransferForm = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const back = () => {
+    setPending(null);
+    setError('');
+    setActiveStep(0);
   };
 
   const steps = [t('transfer.stepDetails'), t('transfer.stepConfirm')];
@@ -139,13 +166,38 @@ const TransferForm = () => {
             </Typography>
           </Box>
         ) : (
-          <form onSubmit={handleSubmit(onSubmit)} noValidate>
+          <>
             {error && (
               <Alert severity="error" sx={{ mb: 2 }}>
                 {error}
               </Alert>
             )}
 
+            {pending && (
+              <Box>
+                {[
+                  ['transfer.recipient', pending.ownerName],
+                  ['transfer.toWallet', pending.transfer.destinationWalletId],
+                  ['transfer.amount', formatCurrency(pending.transfer.amount)],
+                  ['transfer.description', pending.transfer.description],
+                ].map(([label, value]) => (
+                  <Box key={label} sx={{ mb: 2 }}>
+                    <Typography variant="body2" color="textSecondary">{t(label)}</Typography>
+                    <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{value}</Typography>
+                  </Box>
+                ))}
+                <Box sx={{ mt: 3, display: 'flex', gap: 2 }}>
+                  <Button variant="outlined" fullWidth onClick={back} disabled={loading}>
+                    {t('transfer.back')}
+                  </Button>
+                  <Button variant="contained" fullWidth onClick={confirm} disabled={loading}>
+                    {loading ? <CircularProgress size={24} /> : t('transfer.confirm')}
+                  </Button>
+                </Box>
+              </Box>
+            )}
+
+            <form onSubmit={handleSubmit(review)} noValidate style={{ display: pending ? 'none' : undefined }}>
             <Card sx={{ mb: 3, bgcolor: 'grey.50' }}>
               <CardContent>
                 <Typography variant="body2" color="textSecondary" gutterBottom>
@@ -227,7 +279,8 @@ const TransferForm = () => {
                 {loading ? <CircularProgress size={24} /> : t('transfer.submit')}
               </Button>
             </Box>
-          </form>
+            </form>
+          </>
         )}
       </Paper>
     </Box>
