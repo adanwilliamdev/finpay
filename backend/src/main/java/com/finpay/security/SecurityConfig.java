@@ -66,7 +66,8 @@ public class SecurityConfig {
                         // Pre-session endpoints: login/register have no session to abuse; refresh is
                         // only reachable with the Strict, /auth-scoped refresh cookie and its
                         // result cannot be read cross-origin; a forged logout is harmless.
-                        .ignoringRequestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout")
+                        .ignoringRequestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
+                                "/auth/forgot-password", "/auth/reset-password", "/auth/verify-email")
                         .ignoringRequestMatchers(bearerRequests))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
@@ -88,6 +89,7 @@ public class SecurityConfig {
                         // not reachable from outside. NEVER publish the backend port directly (see
                         // docker-compose.yml) without also protecting this path.
                         .requestMatchers("/auth/login", "/auth/register", "/auth/refresh", "/auth/logout",
+                                "/auth/forgot-password", "/auth/reset-password", "/auth/verify-email",
                                 "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health/**",
                                 "/actuator/prometheus").permitAll()
                         .anyRequest().authenticated())
