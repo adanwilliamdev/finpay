@@ -20,6 +20,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/transactions")
@@ -78,6 +79,27 @@ public class TransactionController {
     @GetMapping("/wallet/{walletId}/balance")
     public ResponseEntity<BalanceResponse> getBalanceSummary(@PathVariable String walletId) {
         return ResponseEntity.ok(transactionService.getBalanceSummary(walletId));
+    }
+
+    @GetMapping("/deposit-permission")
+    public Map<String, Boolean> depositPermission() {
+        return Map.of("allowed", transactionService.canDeposit());
+    }
+
+    @PostMapping("/{transactionId}/reversal-request")
+    public ResponseEntity<TransactionResponse> requestReversal(@PathVariable String transactionId) {
+        return ResponseEntity.ok(transactionService.requestReversal(transactionId));
+    }
+
+    @PostMapping("/{transactionId}/reversal-request/approve")
+    public ResponseEntity<TransactionResponse> approveReversal(@PathVariable String transactionId,
+                                                               HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(transactionService.approveReversal(transactionId, httpRequest));
+    }
+
+    @PostMapping("/{transactionId}/reversal-request/reject")
+    public ResponseEntity<TransactionResponse> rejectReversal(@PathVariable String transactionId) {
+        return ResponseEntity.ok(transactionService.rejectReversal(transactionId));
     }
 
     @PostMapping("/{transactionId}/reverse")
