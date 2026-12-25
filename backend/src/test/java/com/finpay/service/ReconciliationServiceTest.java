@@ -104,9 +104,9 @@ class ReconciliationServiceTest extends AbstractPostgresIntegrationTest {
         transfer(alice, bob, "120.00");
         withdraw(bob, "20.00");
 
-        // Reversals: a transfer (by its sender) and a deposit (by an admin).
+        // Reversals: a transfer and a deposit (by an admin).
         TransactionResponse transferToUndo = transfer(alice, bob, "30.00");
-        fixtures.callAs(alice.user(),
+        fixtures.callAs(admin.user(),
                 () -> transactionService.reverseTransaction(transferToUndo.getId(), fixtures.request()));
         TransactionResponse depositToUndo = deposit(admin, bob, "5.00");
         fixtures.callAs(admin.user(),
