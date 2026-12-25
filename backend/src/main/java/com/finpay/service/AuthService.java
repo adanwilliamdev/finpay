@@ -48,6 +48,7 @@ public class AuthService {
     private final LoginAttemptService loginAttemptService;
     private final RefreshTokenService refreshTokenService;
     private final FinpayMetrics metrics;
+    private final AccountService accountService;
 
     /**
      * What a successful sign-in produces: the public user data for the response body and the two
@@ -97,6 +98,8 @@ public class AuthService {
         user = userRepository.saveAndFlush(user);
 
         log.info("User registered successfully with ID: {}", user.getId());
+
+        accountService.sendVerification(user);
 
         return newSession(user);
     }
@@ -170,7 +173,8 @@ public class AuthService {
 
     /** The signed-in user, for the SPA to learn who it is after a page reload (it cannot read the cookie). */
     public AuthResponse currentUser() {
-        return toResponse(SecurityUtil.getCurrentUser());
+        return toResponse(userRepository.findById(SecurityUtil.getCurrentUserId())
+                .orElseThrow(() -> new UserNotFoundException("User not found")));
     }
 
     /**
@@ -195,6 +199,11 @@ public class AuthService {
         auditService.logAction("LOGOUT", "User", userId, null, null, "User logged out");
     }
 
+    /** Changes the password, ends every other session and keeps this browser signed in. */
+    public Session changePassword(String currentPassword, String newPassword) {
+        return newSession(accountService.changePassword(currentPassword, newPassword));
+    }
+
     private Session newSession(User user) {
         return new Session(toResponse(user), tokenProvider.generateToken(user), refreshTokenService.issue(user.getId()));
     }
@@ -205,6 +214,7 @@ public class AuthService {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .role(user.getRole().name())
+                .emailVerified(user.isEmailVerified())
                 .build();
     }
 
