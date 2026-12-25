@@ -4,6 +4,7 @@ import type {
   BalanceSummary,
   DepositPayload,
   Page,
+  Recipient,
   RegisterPayload,
   Transaction,
   TransactionFilters,
@@ -48,6 +49,12 @@ export const walletService = {
     return response.data;
   },
 
+  // Who a wallet number belongs to (name partly hidden), to confirm before transferring.
+  lookupRecipient: async (number: string): Promise<Recipient> => {
+    const response = await api.get('/wallets/lookup', { params: { number } });
+    return response.data;
+  },
+
   getWalletById: async (walletId: string): Promise<Wallet> => {
     const response = await api.get(`/wallets/${walletId}`);
     return response.data;
@@ -72,6 +79,21 @@ export const transactionService = {
 
   transfer: async (data: TransferPayload, idempotencyKey?: string): Promise<Transaction> => {
     const response = await api.post('/transactions/transfer', data, idempotencyConfig(idempotencyKey));
+    return response.data;
+  },
+
+  canDeposit: async (): Promise<boolean> => {
+    const response = await api.get('/transactions/deposit-permission');
+    return response.data.allowed;
+  },
+
+  requestReversal: async (transactionId: string): Promise<Transaction> => {
+    const response = await api.post(`/transactions/${transactionId}/reversal-request`);
+    return response.data;
+  },
+
+  answerReversal: async (transactionId: string, answer: 'approve' | 'reject'): Promise<Transaction> => {
+    const response = await api.post(`/transactions/${transactionId}/reversal-request/${answer}`);
     return response.data;
   },
 
