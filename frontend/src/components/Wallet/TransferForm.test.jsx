@@ -12,7 +12,7 @@ vi.mock('react-router-dom', async () => ({
 }));
 vi.mock('react-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/auth', () => ({
-  transactionService: { transfer: vi.fn() },
+  transactionService: { transfer: vi.fn(), getLimits: vi.fn() },
   walletService: { lookupRecipient: vi.fn() },
 }));
 
@@ -44,6 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   transactionService.transfer.mockResolvedValue({ id: 't1' });
   refreshBalance.mockResolvedValue(undefined);
+  transactionService.getLimits.mockResolvedValue({ night: false, perTransfer: 5000, total: 10000, used: 0 });
   walletService.lookupRecipient.mockResolvedValue({ walletNumber: 'WP0002', ownerName: 'Maria S.' });
 });
 
