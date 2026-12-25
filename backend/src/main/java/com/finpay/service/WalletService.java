@@ -1,5 +1,6 @@
 package com.finpay.service;
 
+import com.finpay.dto.response.RecipientResponse;
 import com.finpay.dto.response.WalletResponse;
 import com.finpay.entity.User;
 import com.finpay.entity.Wallet;
@@ -44,6 +45,24 @@ public class WalletService {
         Wallet wallet = walletRepository.findByUserId(userId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found for user: " + userId));
         return convertToResponse(wallet);
+    }
+
+    /** Recipient confirmation: the first name plus the initials of the others. */
+    @Transactional(readOnly = true)
+    public RecipientResponse lookupRecipient(String walletNumber) {
+        String number = walletNumber.trim();
+        String fullName = walletRepository.findOwnerNameByWalletNumber(number)
+                .orElseThrow(() -> new WalletNotFoundException("Destination wallet not found: " + number));
+        return new RecipientResponse(number, maskName(fullName));
+    }
+
+    static String maskName(String fullName) {
+        String[] parts = fullName.trim().split("\\s+");
+        StringBuilder masked = new StringBuilder(parts[0]);
+        for (int i = 1; i < parts.length; i++) {
+            masked.append(' ').append(Character.toString(parts[i].codePointAt(0))).append('.');
+        }
+        return masked.toString();
     }
 
     /**
