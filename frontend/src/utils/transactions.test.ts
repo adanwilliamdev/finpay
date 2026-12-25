@@ -2,7 +2,7 @@ import type { Transaction } from '../types';
 import {
   getDirection,
   signedPrefix,
-  canOfferReversal,
+  reversalActions,
   startOfDayIso,
   endOfDayExclusiveIso,
 } from './transactions';
@@ -35,22 +35,22 @@ describe('getDirection', () => {
   });
 });
 
-describe('canOfferReversal', () => {
-  it('offers it to the sender of a completed transfer or withdrawal', () => {
-    expect(canOfferReversal(tx(), 'A', 'USER')).toBe(true);
-    expect(canOfferReversal(tx({ type: 'WITHDRAWAL', destinationWalletId: null }), 'A', 'USER')).toBe(true);
+describe('reversalActions', () => {
+  it('lets the sender only ask, and the recipient only answer a pending request', () => {
+    expect(reversalActions(tx(), 'A', 'USER')).toEqual(['request']);
+    expect(reversalActions(tx(), 'B', 'USER')).toEqual([]);
+    expect(reversalActions(tx({ reversalRequestStatus: 'PENDING' }), 'B', 'USER')).toEqual(['approve', 'reject']);
+    expect(reversalActions(tx({ reversalRequestStatus: 'PENDING' }), 'A', 'USER')).toEqual([]);
+    expect(reversalActions(tx({ reversalRequestStatus: 'REJECTED' }), 'A', 'USER')).toEqual([]);
   });
 
-  it('does not offer it to the recipient, for deposits, or for non-completed/reversal rows', () => {
-    expect(canOfferReversal(tx(), 'B', 'USER')).toBe(false);
-    expect(canOfferReversal(tx({ type: 'DEPOSIT', sourceWalletId: null }), 'B', 'USER')).toBe(false);
-    expect(canOfferReversal(tx({ status: 'REVERSED' }), 'A', 'USER')).toBe(false);
-    expect(canOfferReversal(tx({ status: 'FAILED' }), 'A', 'ADMIN')).toBe(false);
-    expect(canOfferReversal(tx({ type: 'REVERSAL' }), 'A', 'ADMIN')).toBe(false);
-  });
-
-  it('lets an admin reverse deposits too', () => {
-    expect(canOfferReversal(tx({ type: 'DEPOSIT', sourceWalletId: null }), 'B', 'ADMIN')).toBe(true);
+  it('keeps direct reversal for own withdrawals and for admins', () => {
+    const withdrawal = tx({ type: 'WITHDRAWAL', destinationWalletId: null });
+    expect(reversalActions(withdrawal, 'A', 'USER')).toEqual(['reverse']);
+    expect(reversalActions(tx({ type: 'DEPOSIT', sourceWalletId: null }), 'B', 'ADMIN')).toEqual(['reverse']);
+    expect(reversalActions(tx({ type: 'DEPOSIT', sourceWalletId: null }), 'B', 'USER')).toEqual([]);
+    expect(reversalActions(tx({ status: 'REVERSED' }), 'A', 'ADMIN')).toEqual([]);
+    expect(reversalActions(tx({ type: 'REVERSAL' }), 'A', 'ADMIN')).toEqual([]);
   });
 });
 
