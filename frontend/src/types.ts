@@ -34,6 +34,8 @@ export interface BalanceSummary {
   totalBalance: number;
   totalDeposits: number;
   totalWithdrawals: number;
+  totalTransfersIn: number;
+  totalTransfersOut: number;
   totalTransactions: number;
 }
 
@@ -50,6 +52,12 @@ export interface Transaction {
   sourceWalletId?: string | null;
   destinationWalletId?: string | null;
   createdAt: string;
+  reversalRequestStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
+}
+
+export interface Recipient {
+  walletNumber: string;
+  ownerName: string;
 }
 
 export interface Page<T> {
@@ -76,5 +84,5 @@ export interface TransferPayload extends MoneyMovementPayload {
   destinationWalletId: string;
 }
 
-export type DepositPayload = MoneyMovementPayload & { destinationWalletId: string };
-export type WithdrawPayload = MoneyMovementPayload & { sourceWalletId: string };
+export type DepositPayload = MoneyMovementPayload & { walletId: string };
+export type WithdrawPayload = MoneyMovementPayload & { walletId: string };
