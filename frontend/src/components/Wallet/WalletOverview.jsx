@@ -1,6 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { useWallet } from '../../hooks/useWallet';
+import { transactionService } from '../../services/auth';
 import {
   Grid,
   Paper,
@@ -22,6 +24,10 @@ import { Link } from 'react-router-dom';
 const WalletOverview = () => {
   const { t } = useTranslation();
   const { wallet, balance, loading } = useWallet();
+  const { data: canDeposit } = useQuery({
+    queryKey: ['deposit-permission'],
+    queryFn: () => transactionService.canDeposit(),
+  });
 
   if (loading) {
     return (
@@ -113,6 +119,14 @@ const WalletOverview = () => {
                   >
                     {t('wallet.transfer')}
                   </Button>
+                  {canDeposit && (
+                    <Button variant="outlined" component={Link} to="/deposit">
+                      {t('wallet.deposit')}
+                    </Button>
+                  )}
+                  <Button variant="outlined" component={Link} to="/withdraw">
+                    {t('wallet.withdraw')}
+                  </Button>
                   <Button
                     variant="outlined"
                     startIcon={<History />}
@@ -147,6 +161,17 @@ const WalletOverview = () => {
                       {formatCurrency(balance ? balance.totalWithdrawals : 0)}
                     </Typography>
                   </Grid>
+                  {[
+                    ['wallet.totalTransfersIn', balance?.totalTransfersIn, 'success.main'],
+                    ['wallet.totalTransfersOut', balance?.totalTransfersOut, 'error.main'],
+                  ].map(([label, value, color]) => (
+                    <Grid item xs={6} key={label}>
+                      <Typography variant="body2" color="textSecondary">{t(label)}</Typography>
+                      <Typography variant="body1" fontWeight="medium" color={color}>
+                        {formatCurrency(value || 0)}
+                      </Typography>
+                    </Grid>
+                  ))}
                   <Grid item xs={12}>
                     <Typography variant="body2" color="textSecondary">
                       {t('wallet.totalTransactions')}
