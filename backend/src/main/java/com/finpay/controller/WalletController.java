@@ -1,5 +1,6 @@
 package com.finpay.controller;
 
+import com.finpay.dto.response.RecipientResponse;
 import com.finpay.dto.response.WalletResponse;
 import com.finpay.service.WalletService;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,12 @@ public class WalletController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<WalletResponse>> getAllWallets(@PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(walletService.getAllWallets(pageable));
+    }
+
+    /** Who owns a wallet number (masked), shown before a transfer. Rate limited per user. */
+    @GetMapping("/lookup")
+    public ResponseEntity<RecipientResponse> lookupRecipient(@RequestParam String number) {
+        return ResponseEntity.ok(walletService.lookupRecipient(number));
     }
 
     @GetMapping("/{walletId}")
