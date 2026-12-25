@@ -42,6 +42,13 @@ public final class SecurityUtil {
         return getCurrentUser().getRole() == User.UserRole.ADMIN;
     }
 
+    /** Non-throwing variant of {@link #checkOwnerOrAdmin}: false when nobody is signed in. */
+    public static boolean isOwnerOrAdmin(String resourceOwnerUserId) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getPrincipal() instanceof User user
+                && (user.getRole() == User.UserRole.ADMIN || user.getId().equals(resourceOwnerUserId));
+    }
+
     /**
      * Throws AccessDeniedException unless the current user IS the given resource owner
      * (by user id) or is an ADMIN.
