@@ -116,6 +116,7 @@ public class DemoDataSeeder implements CommandLineRunner {
                 .role(role)
                 .enabled(true)
                 .accountNonLocked(true)
+                .emailVerified(true)
                 .build());
 
         Wallet wallet = walletRepository.save(Wallet.builder()
