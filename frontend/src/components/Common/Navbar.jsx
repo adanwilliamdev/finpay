@@ -2,26 +2,25 @@ import React, { useState } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
+import NotificationBell from './NotificationBell';
 import {
   AppBar,
   Toolbar,
   Typography,
   Button,
-  IconButton,
   Menu,
   MenuItem,
   Box,
   Avatar,
   Divider,
-  Badge,
 } from '@mui/material';
 import {
   AccountCircle,
+  AdminPanelSettings,
   ExitToApp,
   DashboardOutlined,
   AccountBalanceWalletOutlined,
   ReceiptLongOutlined,
-  NotificationsNoneOutlined,
   KeyboardArrowDown,
   AccountBalanceWallet,
 } from '@mui/icons-material';
@@ -90,7 +89,7 @@ const Navbar = () => {
   };
 
   const handleProfile = () => {
-    // Navigate to profile page
+    navigate('/account');
     handleClose();
   };
 
@@ -156,18 +155,7 @@ const Navbar = () => {
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          <IconButton
-            size="medium"
-            aria-label={t('nav.notifications')}
-            sx={{
-              color: '#64748B',
-              '&:hover': { backgroundColor: 'rgba(15, 23, 42, 0.04)' },
-            }}
-          >
-            <Badge variant="dot" color="secondary" overlap="circular">
-              <NotificationsNoneOutlined fontSize="small" />
-            </Badge>
-          </IconButton>
+          <NotificationBell />
 
           <Box
             component="button"
@@ -231,6 +219,11 @@ const Navbar = () => {
             <MenuItem onClick={handleProfile} sx={{ color: '#334155', fontSize: '0.9rem' }}>
               <AccountCircle sx={{ mr: 1.5, fontSize: 20 }} /> {t('nav.profile')}
             </MenuItem>
+            {user?.role === 'ADMIN' && (
+              <MenuItem component={Link} to="/admin" onClick={handleClose} sx={{ color: '#334155', fontSize: '0.9rem' }}>
+                <AdminPanelSettings sx={{ mr: 1.5, fontSize: 20 }} /> {t('nav.admin')}
+              </MenuItem>
+            )}
             <MenuItem onClick={handleLogout} sx={{ color: '#DC2626', fontSize: '0.9rem' }}>
               <ExitToApp sx={{ mr: 1.5, fontSize: 20 }} /> {t('nav.logout')}
             </MenuItem>
