@@ -25,6 +25,7 @@ public class WalletService {
     private final WalletRepository walletRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
+    private final WalletKeyService walletKeys;
 
     @Transactional(readOnly = true)
     public WalletResponse getWalletById(String walletId) {
@@ -50,10 +51,11 @@ public class WalletService {
     /** Recipient confirmation: the first name plus the initials of the others. */
     @Transactional(readOnly = true)
     public RecipientResponse lookupRecipient(String walletNumber) {
-        String number = walletNumber.trim();
-        String fullName = walletRepository.findOwnerNameByWalletNumber(number)
-                .orElseThrow(() -> new WalletNotFoundException("Destination wallet not found: " + number));
-        return new RecipientResponse(number, maskName(fullName));
+        Wallet wallet = walletKeys.resolveWalletId(walletNumber)
+                .flatMap(walletRepository::findById)
+                .orElseThrow(() -> new WalletNotFoundException("Destination wallet not found: " + walletNumber));
+        // Returns the real number: the transfer then goes exactly to the wallet the user confirmed.
+        return new RecipientResponse(wallet.getWalletNumber(), maskName(wallet.getUser().getFullName()));
     }
 
     static String maskName(String fullName) {
