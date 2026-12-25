@@ -111,6 +111,9 @@ const Login = () => {
           </form>
 
           <Box sx={{ mt: 2, textAlign: 'center' }}>
+            <Typography variant="body2" gutterBottom>
+              <Link to="/forgot-password">{t('login.forgot')}</Link>
+            </Typography>
             <Typography variant="body2">
               {t('login.noAccount')} <Link to="/register">{t('login.registerHere')}</Link>
             </Typography>
