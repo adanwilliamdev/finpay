@@ -611,6 +611,16 @@ Os tokens **não vêm no corpo** das respostas: só nos cookies `finpay_at` (acc
 
 ---
 
+## 🔧 Conta, limites, chaves e e-mail
+
+- **Senha:** recuperação por link de uso único (30 min) e troca em *Perfil*; ambas encerram as sessões.
+- **E-mail:** verificação por link (24 h). Contas anteriores à migration `V19` contam como verificadas. Para enviar de verdade, `MAIL_ENABLED=true` e as variáveis `SMTP_*`; em desenvolvimento, `MAIL_LOG_CONTENT=true` mostra os links no log.
+- **Limites de transferência** (`LIMIT_*`): R$ 5.000 por operação e R$ 10.000 por dia; das 20h às 6h, R$ 1.000 por operação e no total.
+- **Chaves:** e-mail (verificado), CPF/CNPJ do cadastro ou aleatória. O CPF é o declarado no cadastro, sem validação de titularidade.
+- **Notificações** no sino, **extrato** CSV/PDF no histórico e **painel** `/admin` para administradores.
+
+---
+
 ## 🧪 Testes
 
 ### Backend
