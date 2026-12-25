@@ -6,7 +6,7 @@ import TransactionList from './TransactionList';
 import { transactionService } from '../../services/auth';
 
 vi.mock('../../services/auth', () => ({
-  transactionService: { getTransactions: vi.fn(), reverseTransaction: vi.fn() },
+  transactionService: { getTransactions: vi.fn(), reverseTransaction: vi.fn(), requestReversal: vi.fn(), answerReversal: vi.fn() },
 }));
 vi.mock('../../hooks/useWallet', () => ({
   useWallet: () => ({ wallet: { id: 'W1' }, refreshBalance: vi.fn() }),
@@ -44,10 +44,23 @@ it('shows sent and received transfers with different signs', async () => {
   expect(screen.getByText(/^\+.*50,00/)).toBeInTheDocument();
 });
 
-it('offers "Reverter" only on the row the user sent', async () => {
+it('lets the sender ask for a reversal, never reverse alone', async () => {
   renderList();
   await screen.findByText('TXN-1');
-  expect(screen.getAllByRole('button', { name: 'Reverter' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'Pedir estorno' })).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Reverter' })).not.toBeInTheDocument();
+});
+
+it('lets the recipient answer a pending request', async () => {
+  transactionService.getTransactions.mockResolvedValue(page([{ ...received, reversalRequestStatus: 'PENDING' }]));
+  transactionService.answerReversal.mockResolvedValue({});
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  renderList();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Aprovar estorno' }));
+
+  expect(transactionService.answerReversal).toHaveBeenCalledWith('t2', 'approve');
+  expect(screen.getByRole('button', { name: 'Recusar' })).toBeInTheDocument();
 });
 
 it('sends the filters to the server instead of filtering the current page', async () => {
