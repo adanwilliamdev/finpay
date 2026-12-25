@@ -63,6 +63,10 @@ public class User implements UserDetails {
     @Builder.Default
     private int failedLoginAttempts = 0;
 
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean emailVerified = false;
+
     private Instant lockoutUntil;
 
     private Instant lastFailedLoginAt;
