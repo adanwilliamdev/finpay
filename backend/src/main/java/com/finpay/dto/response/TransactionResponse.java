@@ -25,4 +25,6 @@ public class TransactionResponse {
     private BigDecimal balanceBefore;
     private BigDecimal balanceAfter;
     private Instant createdAt;
+    /** PENDING, APPROVED or REJECTED; null when nobody asked to reverse this transaction. */
+    private String reversalRequestStatus;
 }
