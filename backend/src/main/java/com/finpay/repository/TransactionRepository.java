@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 
 @Repository
@@ -27,6 +28,11 @@ public interface TransactionRepository extends JpaRepository<Transaction, String
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Transaction t WHERE t.id = :id")
     Optional<Transaction> findByIdWithLock(@Param("id") String id);
+
+    /** What a wallet sent since an instant. Reversed transfers still count, so limits cannot be recycled. */
+    @Query("SELECT COALESCE(SUM(t.amount), 0) FROM Transaction t WHERE t.sourceWallet.id = :walletId "
+            + "AND t.type = 'TRANSFER' AND t.status IN ('COMPLETED', 'REVERSED') AND t.createdAt >= :since")
+    BigDecimal sumSentSince(@Param("walletId") String walletId, @Param("since") Instant since);
 
     /**
      * History of a wallet. New rejections are no longer written to the ledger (they go to the
