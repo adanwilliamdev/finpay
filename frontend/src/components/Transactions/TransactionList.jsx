@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { transactionService } from '../../services/auth';
 import { startOfDayIso, endOfDayExclusiveIso } from '../../utils/transactions';
 import TransactionItem from './TransactionItem';
+import ExportButtons from './ExportButtons';
 import {
   Paper,
   Typography,
@@ -125,6 +126,7 @@ const TransactionList = () => {
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
         <Typography variant="h4">{t('transactions.title')}</Typography>
+        <ExportButtons walletId={walletId} filters={filters} />
         <IconButton onClick={() => refetch()} aria-label={t('transactions.refreshAria')}>
           <Refresh />
         </IconButton>
