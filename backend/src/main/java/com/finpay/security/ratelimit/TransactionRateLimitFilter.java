@@ -42,6 +42,8 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
 
     private final boolean enabled;
     private final RateLimiter limiter;
+    /** Separate budget: looking up recipients must be slow enough to make harvesting names useless. */
+    private final RateLimiter lookupLimiter;
 
     /** Production constructor: the counters live where {@code finpay.rate-limit.store} says (memory or Redis). */
     @Autowired
@@ -50,24 +52,32 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
             @Value("${finpay.rate-limit.transactions.max-requests:30}") int maxRequests,
             @Value("${finpay.rate-limit.transactions.window-seconds:60}") int windowSeconds,
             RateLimiterFactory limiters) {
-        this(enabled, limiters.create("transactions", maxRequests, Duration.ofSeconds(windowSeconds)));
+        this(enabled, limiters.create("transactions", maxRequests, Duration.ofSeconds(windowSeconds)),
+                limiters.create("wallet-lookup", 20, Duration.ofSeconds(60)));
     }
 
     /** In-memory limiter (unit tests, or no shared store available). */
     public TransactionRateLimitFilter(boolean enabled, int maxRequests, int windowSeconds) {
-        this(enabled, new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds)));
+        this(enabled, new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds)),
+                new RateLimiter(maxRequests, Duration.ofSeconds(windowSeconds)));
     }
 
-    private TransactionRateLimitFilter(boolean enabled, RateLimiter limiter) {
+    private TransactionRateLimitFilter(boolean enabled, RateLimiter limiter, RateLimiter lookupLimiter) {
         this.enabled = enabled;
         this.limiter = limiter;
+        this.lookupLimiter = lookupLimiter;
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !enabled
-                || !HttpMethod.POST.matches(request.getMethod())
-                || !isMoneyMovement(request.getServletPath());
+        boolean moneyMovement = HttpMethod.POST.matches(request.getMethod())
+                && isMoneyMovement(request.getServletPath());
+        return !enabled || !(moneyMovement || isLookup(request));
+    }
+
+    private static boolean isLookup(HttpServletRequest request) {
+        return HttpMethod.GET.matches(request.getMethod())
+                && "/wallets/lookup".equals(request.getServletPath());
     }
 
     static boolean isMoneyMovement(String path) {
@@ -77,7 +87,8 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
         return "/transactions/deposit".equals(path)
                 || "/transactions/withdraw".equals(path)
                 || "/transactions/transfer".equals(path)
-                || (path.startsWith("/transactions/") && path.endsWith("/reverse"));
+                || (path.startsWith("/transactions/")
+                && (path.endsWith("/reverse") || path.contains("/reversal-request")));
     }
 
     @Override
@@ -89,7 +100,7 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        RateLimiter.Decision decision = limiter.tryAcquire(userId);
+        RateLimiter.Decision decision = (isLookup(request) ? lookupLimiter : limiter).tryAcquire(userId);
         if (decision.allowed()) {
             chain.doFilter(request, response);
             return;
@@ -109,7 +120,7 @@ public class TransactionRateLimitFilter extends OncePerRequestFilter {
 
     @Scheduled(fixedDelay = 300_000L)
     public void purgeExpired() {
-        int removed = limiter.purgeExpired();
+        int removed = limiter.purgeExpired() + lookupLimiter.purgeExpired();
         if (removed > 0) {
             log.debug("Purged {} expired transaction rate-limit windows", removed);
         }
