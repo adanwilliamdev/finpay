@@ -38,7 +38,7 @@
              EACH package under com.finpay.service and com.finpay.security (the money and auth logic).
              Raise them as the report in target/site/jacoco shows headroom; never lower them to make a
              build pass without a reviewed reason. -->
-        <jacoco.version>0.8.13</jacoco.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <jacoco.line.minimum>0.70</jacoco.line.minimum>
         <jacoco.branch.minimum>0.55</jacoco.branch.minimum>
         <spotbugs-maven-plugin.version>4.9.3.0</spotbugs-maven-plugin.version>
