@@ -17,7 +17,7 @@ RUN npm run build
 # same recipe nginxinc/nginx-unprivileged applies: no privileged port (8080), pid file (whatever
 # path the base image declares: it changed from /var/run to /run) and temp
 # dirs under /tmp, and the "user" directive removed (it only makes sense for a root master).
-FROM nginx:alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+FROM nginx:alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 
 # apk upgrade: pulls Alpine security fixes published after the base image was built
 # (busybox / ssl_client flagged by Trivy).
