@@ -176,7 +176,7 @@ services:
       - finpay-network
 
   alertmanager:
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.35.1
     container_name: finpay-alertmanager
     profiles: ["monitoring"]
     command:
