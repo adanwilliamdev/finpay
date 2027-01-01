@@ -152,7 +152,7 @@ services:
   # to add Slack/e-mail/webhook). Both UIs listen on loopback only. Images are pinned by tag, not by
   # digest like the services above: pin their digests too before relying on this in production.
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     container_name: finpay-prometheus
     profiles: ["monitoring"]
     command:
